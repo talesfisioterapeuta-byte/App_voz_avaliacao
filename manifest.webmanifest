@@ -1,0 +1,15 @@
+{
+  "name": "FisioVoz – Prontuário por voz",
+  "short_name": "FisioVoz",
+  "description": "Avaliação fisioterapêutica por voz, banco de dados em saúde e pesquisa integrada.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7f8",
+  "theme_color": "#0f5c6e",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
