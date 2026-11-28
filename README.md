@@ -73,17 +73,20 @@ Lista completa: [`docs/DICIONARIO_DE_DADOS.md`](docs/DICIONARIO_DE_DADOS.md). Re
 
 Cada linha guarda também: campos preenchidos automaticamente, campos corrigidos, alertas de guardrail, qualidade da separação de vozes e versões do app/NLP – útil para auditar e publicar a acurácia do sistema.
 
-## Publicar de graça no GitHub (sem créditos)
+## Publicação automática no GitHub (sem créditos)
 
-1. Crie uma conta em github.com e um repositório (ex.: `fisiovoz`), **privado se preferir**.
-2. Envie estes arquivos (botão *Add file → Upload files* funciona, sem precisar de terminal).
-3. *Settings → Pages → Build and deployment → Source: GitHub Actions*.
-4. O workflow `.github/workflows/deploy.yml` roda os testes e publica. O endereço fica como `https://SEU-USUARIO.github.io/fisiovoz/`.
-5. No celular, abra o endereço no **Chrome (Android)** ou **Safari (iOS)** → menu → **Adicionar à tela inicial**.
-6. Em **Configurações**, informe nome, CREFITO e setor, e toque em **Baixar modelo agora** (no Wi-Fi, ~80 MB, uma única vez).
+O app já está publicado de forma automática:
 
-> Microfone exige HTTPS – o GitHub Pages já fornece. Para testar no computador: `npm start` e abra `http://localhost:8080`.
-> Repositório privado com Pages requer plano pago do GitHub; com repositório público, o **código** fica público, mas **nenhum dado de paciente** vai para o GitHub – os dados ficam no aparelho e na planilha do serviço.
+**https://talesfisioterapeuta-byte.github.io/App_voz_avaliacao/**
+
+- A cada envio de código para o branch `main`, o GitHub Actions roda os testes e, se passarem, publica a nova versão no branch `gh-pages`, que é servido gratuitamente pelo GitHub Pages. Nada precisa ser feito à mão.
+- Se o endereço não abrir na primeira vez: *Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `gh-pages` / `(root)` → Save*. Isso só é necessário uma vez.
+- Acompanhe as publicações na aba **Actions** do repositório.
+
+**No celular:** abra o endereço no **Chrome (Android)** ou **Safari (iOS)** → menu → **Adicionar à tela inicial**. Depois, em **Configurações** (engrenagem), informe nome, CREFITO e setor e toque em **Baixar modelo agora** (no Wi-Fi, ~80 MB, uma única vez).
+
+> Microfone exige HTTPS, que o GitHub Pages já fornece. Para testar no computador: `npm start` e abra `http://localhost:8080`.
+> Com repositório público, o **código** fica público, mas **nenhum dado de paciente** vai para o GitHub: os dados ficam no aparelho e na planilha do serviço.
 
 ## Planilha central + e-mail aos coordenadores (Google Apps Script, gratuito)
 
