@@ -6,7 +6,9 @@ import { analisarQuadros, nivelRuido, limiarDeFala, janelas, montarModelo, quali
 import { perfilRuido, reduzirRuido, relacaoVozRuido, rotuloVozRuido, intervalosDaSessao, compactar, tempoOriginal } from './denoise.js';
 import { PATOLOGIAS_PADRAO, ROTEIRO_COMUM, AREAS, extrairRoteiro, sugerirPatologia, agregar, estudosDaPatologia } from './patologias.js';
 import { extrair, FALANTES, DIAGNOSTICOS, NLP_VERSAO } from './nlp.js';
-import { avaliarEstudos, deveNotificar, montarMensagem, linkWhatsApp, linkEmail, STATUS } from './research.js';
+import { avaliarEstudos, deveNotificar, montarMensagem, montarNotificacao, emailsDoEstudo, estudosParaPlanilha, linkWhatsApp, linkEmail, STATUS, RESPOSTAS } from './research.js';
+import { criarFila } from './fila.js';
+import { completude, chavePaciente, historico, evolucao } from './qualidade.js';
 import { achatar, linhasAnamneseEspecifica, linhasIdentificadas, linhasTranscricao, linhasNotificacoes, linhasPseudonimizadas, linhasDicionario, paraCSV, baixar, baixarXLSX } from './export.js';
 import { enviarParaPlanilha } from './sync.js';
 import { EXEMPLO_SEGMENTOS } from './exemplo.js';
@@ -54,6 +56,7 @@ async function rota() {
     if (base === 'avaliacao') return await telaAvaliacao(arg);
     if (base === 'pesquisa') return await telaPesquisa();
     if (base === 'patologias') return await telaPatologias();
+    if (base === 'paciente') return await telaPaciente(decodeURIComponent(arg));
     if (base === 'patologia') return await telaPatologia(arg.split('/').map(decodeURIComponent).join('/'));
     if (base === 'dados') return await telaDados();
     if (base === 'config') return await telaConfig();
@@ -67,7 +70,14 @@ async function rota() {
 // ------------------------------------------------------------------ INÍCIO
 async function telaInicio() {
   const avs = (await db.listar('avaliacoes')).sort((a, b) => (b.criado_em || '').localeCompare(a.criado_em || ''));
+  const rasc = await db.obter('rascunhos', 'atual').catch(() => null);
+  const mostrarRasc = rasc && !(sessao && sessao.id === rasc.sessao?.id);
+  const numero = {};
+  for (const ch of new Set(avs.map((a) => chavePaciente(a.valores)).filter(Boolean))) for (const h of historico(avs, ch)) numero[h.registro.id] = h.numero;
   app.innerHTML = `
+    ${mostrarRasc ? `<div class="card destaque"><strong>Gravação interrompida encontrada</strong>
+      <p class="sec" style="margin:4px 0 8px">${dataBR(rasc.salvo_em)} · cerca de ${Math.max(1, Math.round((rasc.segundos || 0) / 60))} min gravados. O áudio ficou guardado no aparelho.</p>
+      <div class="linha"><button class="btn-pri btn-peq" id="bRecup">Recuperar e processar</button><button class="btn-peq btn-perigo" id="bDescRasc">Descartar</button></div></div>` : ''}
     ${!cfg.fisioterapeuta ? `<div class="alerta aviso">Configure seu nome e CREFITO antes da primeira avaliação. <a href="#/config">Abrir configurações</a></div>` : ''}
     ${sessao && !sessao.salvo ? `<div class="card destaque linha entre"><span>Há uma avaliação em andamento.</span><a class="btn btn-pri btn-peq" href="#/nova">Continuar</a></div>` : ''}
     <div class="card">
@@ -88,11 +98,20 @@ async function telaInicio() {
       <a class="card item" href="#/avaliacao/${esc(a.id)}">
         <div class="linha entre"><strong>${esc(a.valores?.paciente_nome || 'Sem nome')}</strong><span class="chip ${a.sincronizado ? 'ok' : ''}">${a.sincronizado ? 'na planilha' : 'local'}</span></div>
         <div class="sec">${esc(a.valores?.diagnostico_principal || 'Diagnóstico não informado')} · Pront. ${esc(a.valores?.prontuario || '-')}</div>
-        <small>${dataBR(a.criado_em)} · ${esc(a.fisioterapeuta || '')}</small>
+        <small>${dataBR(a.criado_em)} · ${esc(a.fisioterapeuta || '')}${numero[a.id] > 1 ? ` · <strong>${numero[a.id]}ª avaliação</strong>` : ''}${a.completude != null ? ` · ${a.completude}% completa` : ''}</small>
       </a>`).join('') : `<p class="vazio">${avs.length ? 'Nada encontrado.' : 'Nenhuma avaliação salva ainda.'}</p>`;
   };
   desenhar();
   $('#busca').oninput = (e) => desenhar(e.target.value);
+  if ($('#bRecup')) $('#bRecup').onclick = () => {
+    sessao = { ...rasc.sessao, audioBlob: rasc.blob, etapa: 'processamento', salvo: false };
+    location.hash = '#/nova';
+  };
+  if ($('#bDescRasc')) $('#bDescRasc').onclick = async () => {
+    if (!confirm('Descartar a gravação interrompida? O áudio será apagado deste aparelho.')) return;
+    await db.remover('rascunhos', 'atual');
+    telaInicio();
+  };
   $('#bNova').onclick = () => {
     if (sessao && !sessao.salvo && sessao.etapa !== 'consentimento' && !confirm('Descartar a avaliação em andamento e começar outra?')) return;
     novaSessao();
@@ -322,12 +341,15 @@ async function etapaGravacao() {
   await patologias();
   const pat = patAtual();
   app.innerHTML = `${barraPassos()}
-    <h1>3. Gravação da avaliação</h1>
+    <h1>${sessao.complemento ? '3. Gravar complemento' : '3. Gravação da avaliação'}</h1>
     ${sessao.semCalibracao ? '<div class="alerta aviso">Sem calibração: as vozes não serão separadas.</div>' : ''}
+    ${sessao.complemento ? `<div class="alerta aviso"><strong>Complemento:</strong> pergunte agora o que faltou. O novo trecho será somado à avaliação já transcrita.
+      <ul style="margin:6px 0 0;padding-left:18px">${sessao.complemento.faltando.slice(0, 12).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
     <div class="card" style="text-align:center">
       <button class="gravar" id="bGravar" aria-label="Iniciar gravação"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg><span>Gravar</span></button>
       <div class="cronometro" id="crono">00:00</div>
       <div class="nivel" style="max-width:320px;margin:8px auto"><i id="nivel"></i></div>
+      <div id="qualAoVivo" class="sec" style="min-height:1.4em;font-size:.92rem" aria-live="polite"></div>
       <div class="linha" style="justify-content:center;margin-top:10px">
         <button id="bPausa" disabled>Pausar</button>
         <button class="btn-pri" id="bParar" disabled>Finalizar e processar</button>
@@ -342,7 +364,7 @@ async function etapaGravacao() {
         <li>Mantenha a tela ligada até finalizar.</li>
       </ul>
     </div>
-    <details class="card" open>
+    <details class="card" ${sessao.complemento ? '' : 'open'}>
       <summary><strong>Roteiro de anamnese</strong> <small class="sec">(toque para marcar o que já perguntou)</small></summary>
       <h3 style="margin-top:10px">Anamnese comum</h3>
       ${ROTEIRO_COMUM.map((r, i) => `<label class="check"><input type="checkbox" data-rot="c${i}"> ${esc(r.pergunta)}</label>`).join('')}
@@ -354,12 +376,15 @@ async function etapaGravacao() {
       <label for="arquivo">Ou envie um arquivo de áudio já gravado</label>
       <input type="file" id="arquivo" accept="audio/*">
     </div>`;
-  let timer = null;
+  let timer = null, autosave = null;
+  const qual = monitorQualidade();
   $('#bGravar').onclick = async () => {
     if (gravadorAtivo) return;
     try {
       gravadorAtivo = new Gravador();
-      await gravadorAtivo.iniciar({ aoNivel: (r) => ($('#nivel') && ($('#nivel').style.width = Math.min(100, r * 400) + '%')) });
+      await gravadorAtivo.iniciar({ aoNivel: (r) => { if ($('#nivel')) $('#nivel').style.width = Math.min(100, r * 400) + '%'; qual(r); } });
+      // rascunho a cada 15 s: se o celular desligar ou o app fechar, a gravação pode ser recuperada
+      autosave = setInterval(salvarRascunho, 15000);
       $('#bGravar').classList.add('ativo');
       $('#bGravar span').textContent = 'Gravando';
       $('#bPausa').disabled = false; $('#bParar').disabled = false;
@@ -375,11 +400,13 @@ async function etapaGravacao() {
     else { gravadorAtivo.retomar(); $('#bPausa').textContent = 'Pausar'; $('#bGravar').classList.add('ativo'); }
   };
   $('#bParar').onclick = async () => {
-    clearInterval(timer);
+    clearInterval(timer); clearInterval(autosave);
     const dur = gravadorAtivo.segundos;
     sessao.audioBlob = await gravadorAtivo.parar();
     gravadorAtivo = null;
-    sessao.duracao = Math.round(dur);
+    if (sessao.complemento) sessao.complemento.duracao = Math.round(dur);
+    else sessao.duracao = Math.round(dur);
+    await salvarRascunho(sessao.audioBlob);
     irPara('processamento');
   };
   $('#arquivo').onchange = (e) => {
@@ -388,6 +415,46 @@ async function etapaGravacao() {
     sessao.audioBlob = f;
     irPara('processamento');
   };
+}
+
+/** Avisos ao vivo durante a gravação: voz baixa, sem voz ou som saturando. */
+function monitorQualidade() {
+  const hist = [];
+  let ultimo = 0;
+  const limFala = Math.max(0.015, (sessao.ruidoBruto || 0.005) * 2.5);
+  return (r) => {
+    const t = performance.now();
+    hist.push([t, r]);
+    while (hist.length && t - hist[0][0] > 8000) hist.shift();
+    if (t - ultimo < 600) return;
+    ultimo = t;
+    const el = $('#qualAoVivo');
+    if (!el || t - hist[0][0] < 3000) return;
+    const max8 = Math.max(...hist.map((h) => h[1]));
+    const sat = hist.filter((h) => t - h[0] < 2000 && h[1] > 0.35).length > 3;
+    if (sat) { el.innerHTML = '<span class="chip erro">Som saturando – afaste um pouco o celular</span>'; return; }
+    if (max8 < limFala) { el.innerHTML = '<span class="chip aviso">Não estou ouvindo vozes – aproxime o celular de quem fala</span>'; return; }
+    if (max8 < limFala * 2) { el.innerHTML = '<span class="chip aviso">Voz baixa – aproxime o celular</span>'; return; }
+    el.innerHTML = '<span class="chip ok">Captando bem</span>';
+  };
+}
+
+/** Guarda a gravação em andamento no aparelho (recuperável se o app fechar). */
+async function salvarRascunho(blobFinal) {
+  try {
+    const blob = blobFinal || (gravadorAtivo?.partes?.length ? new Blob(gravadorAtivo.partes, { type: gravadorAtivo.rec?.mimeType || 'audio/webm' }) : null);
+    if (!blob || !sessao) return;
+    await db.salvar('rascunhos', { id: 'atual', blob, salvo_em: new Date().toISOString(), segundos: Math.round(gravadorAtivo?.segundos || sessao.complemento?.duracao || sessao.duracao || 0), sessao: { ...sessao, audioBlob: null } });
+  } catch (err) { console.warn('rascunho', err); }
+}
+
+/** Ao abrir o app: se houver gravação interrompida, leva à tela inicial para oferecer a recuperação. */
+async function verificarRascunho() {
+  const r = await db.obter('rascunhos', 'atual').catch(() => null);
+  if (!r || (sessao && sessao.id === r.sessao?.id)) return;
+  const h = location.hash || '#/';
+  if (h === '#/') telaInicio();
+  else if (h.startsWith('#/nova') && (!sessao || sessao.etapa === 'consentimento')) { sessao = null; location.hash = '#/'; }
 }
 
 // 4. Processamento
@@ -437,6 +504,7 @@ async function etapaProcessamento() {
     }
     // Portão de vozes: só os trechos do fisioterapeuta/paciente/acompanhante vão para a transcrição
     let audioASR = pcm, mapa = null;
+    const portaoAnterior = sessao.complemento ? sessao.portao : null;
     sessao.portao = null;
     if (jRot && cfg.portaoVozes && !sessao.semPortao) {
       const iv = intervalosDaSessao(jRot);
@@ -465,10 +533,24 @@ async function etapaProcessamento() {
     }
     if (mapa) chunks = chunks.map((c) => ({ ...c, inicio: tempoOriginal(c.inicio, mapa), fim: tempoOriginal(c.fim, mapa) }));
     msg('Organizando a transcrição e extraindo os dados…', 0.97);
-    sessao.segmentos = rotularSegmentos(chunks, jRot, { portao: !!mapa });
+    const novos = rotularSegmentos(chunks, jRot, { portao: !!mapa });
     sessao.modelo_asr = `${cfg.modelo} (${disp})`;
     await patologias();
-    aplicarExtracao(true);
+    if (sessao.complemento) {
+      // soma o complemento à avaliação já transcrita, preservando as correções feitas à mão
+      const off = (sessao.complemento.base || 0) + 1;
+      sessao.segmentos = [...sessao.complemento.segmentos, ...novos.map((x) => ({ ...x, inicio: x.inicio + off, fim: x.fim + off }))];
+      sessao.duracao = Math.round(off + pcm.length / SR);
+      if (portaoAnterior && sessao.portao) sessao.portao = { ...sessao.portao, mantidos: portaoAnterior.mantidos + sessao.portao.mantidos, total: portaoAnterior.total + sessao.portao.total };
+      else sessao.portao = sessao.portao || portaoAnterior;
+      sessao.complemento = null;
+      sessao.teveComplemento = true;
+      aplicarExtracao(false);
+      toast('Complemento somado à avaliação.');
+    } else {
+      sessao.segmentos = novos;
+      aplicarExtracao(true);
+    }
     irPara('revisao');
   } catch (err) {
     console.error(err);
@@ -491,6 +573,7 @@ function aplicarExtracao(primeira = false) {
     sessao.valores[c.key] = ex.campos[c.key]?.valor ?? '';
   }
   if (!sessao.valores.setor && cfg.setor && !sessao.editados.includes('setor')) sessao.valores.setor = cfg.setor;
+  for (const [k, v] of Object.entries(sessao.prefill || {})) if (!sessao.valores[k]) sessao.valores[k] = v;
   if (primeira) { sessao.editados = []; sessao.editadosRoteiro = []; }
   // patologia do repositório: escolhida pelo fisioterapeuta ou sugerida pelo diagnóstico
   if (!sessao.patologiaId || sessao.patologiaSugerida) {
@@ -537,7 +620,8 @@ function etapaRevisao() {
     ${sessao.demo ? '<div class="alerta info">Modo demonstração – transcrição fictícia, sem áudio.</div>' : ''}
     ${sessao.portao ? `<div class="alerta ${sessao.avisoPortao ? 'aviso' : 'ok'}">Filtro de vozes: ${Math.round(sessao.portao.mantidos)} s de ${Math.round(sessao.portao.total)} s de áudio eram do fisioterapeuta/paciente e foram transcritos; o resto (ruído e outras vozes) foi descartado.
       ${sessao.avisoPortao ? 'Pouco áudio foi mantido. Se faltar conteúdo, reprocesse sem o filtro.' : ''}
-      ${sessao.audioBlob ? '<div style="margin-top:6px"><button class="btn-peq" id="bSemFiltro">Reprocessar sem filtro de vozes</button></div>' : ''}</div>` : ''}
+      ${sessao.audioBlob && !sessao.teveComplemento ? '<div style="margin-top:6px"><button class="btn-peq" id="bSemFiltro">Reprocessar sem filtro de vozes</button></div>' : ''}</div>` : ''}
+    ${blocoCompletude()}
     <details class="card" ${al.some((a) => a.nivel !== 'info') ? 'open' : ''}>
       <summary><strong>Guardrails: ${al.length} alerta(s)</strong> · ${sessao.camposAuto.length} campos preenchidos automaticamente · ${nAmb} trecho(s) excluído(s)</summary>
       ${al.map((a) => `<div class="alerta ${a.nivel}">${esc(a.msg)}</div>`).join('') || '<p class="sec">Sem alertas.</p>'}
@@ -555,7 +639,27 @@ function etapaRevisao() {
   $('#confirma').onchange = (e) => ($('#bSalvar').disabled = !e.target.checked);
   $('#bSalvar').onclick = salvarAvaliacao;
   if ($('#bSemFiltro')) $('#bSemFiltro').onclick = () => { sessao.semPortao = true; irPara('processamento'); };
+  if ($('#bComplemento')) $('#bComplemento').onclick = () => {
+    const c = completude(sessao.valores, patAtual()?.roteiro || [], sessao.roteiro);
+    const ult = sessao.segmentos.reduce((m, x) => Math.max(m, x.fim || 0), 0);
+    sessao.complemento = { base: Math.max(sessao.duracao || 0, ult), segmentos: sessao.segmentos, faltando: [...c.faltando, ...c.faltandoEsp] };
+    sessao.audiosAnteriores = [...(sessao.audiosAnteriores || []), sessao.audioBlob].filter(Boolean);
+    sessao.semPortao = false;
+    irPara('gravacao');
+  };
   if (aba === 'form') painelFormulario(); else painelTranscricao();
+}
+
+function blocoCompletude() {
+  const c = completude(sessao.valores, patAtual()?.roteiro || [], sessao.roteiro);
+  const falta = [...c.faltando, ...c.faltandoEsp];
+  const podeComplementar = !sessao.editando && !sessao.demo;
+  return `<div class="card">
+    <div class="linha entre"><strong>Completude da avaliação</strong><span class="chip ${c.nivel}">${c.pct}%</span></div>
+    <div class="barra" style="margin:6px 0"><i style="width:${c.pct}%"></i></div>
+    ${falta.length ? `<details ${c.pct < 85 ? 'open' : ''}><summary class="sec">Ainda falta captar (${falta.length})</summary><p style="font-size:.9rem;margin:6px 0">${falta.map(esc).join(' · ')}</p></details>
+      ${podeComplementar ? '<button class="btn-pri btn-peq" id="bComplemento" style="margin-top:6px">Gravar complemento agora (paciente ainda presente)</button>' : ''}` : '<p class="sec" style="margin:0">Todos os itens essenciais foram captados.</p>'}
+  </div>`;
 }
 
 function blocoPatologia() {
@@ -653,6 +757,11 @@ async function salvarAvaliacao() {
     return;
   }
   for (const c of CAMPOS) if (c.tipo === 'number' && sessao.valores[c.key] !== '' && sessao.valores[c.key] != null) sessao.valores[c.key] = Number(String(sessao.valores[c.key]).replace(',', '.'));
+  if (!sessao.valores.tipo_avaliacao) {
+    const ch = chavePaciente(sessao.valores);
+    const antes = ch ? (await db.listar('avaliacoes')).some((r) => r.id !== sessao.id && chavePaciente(r.valores) === ch && r.criado_em < sessao.criado_em) : false;
+    sessao.valores.tipo_avaliacao = antes ? 'Reavaliação' : 'Avaliação inicial';
+  }
   const anterior = sessao.editando ? await db.obter('avaliacoes', sessao.id) : null;
   const reg = {
     ...(anterior || {}),
@@ -683,27 +792,140 @@ async function salvarAvaliacao() {
   reg.roteiro = (pat?.roteiro || []).map((it) => ({ id: it.id, pergunta: it.pergunta, valor: sessao.roteiro[it.id] ?? '', categorico: !!it.opcoes, auto: !!sessao.roteiroAuto[it.id], editado: sessao.editadosRoteiro.includes(it.id) }));
   reg.portao = sessao.portao || null;
   reg.snr = sessao.snr || {};
-  if (cfg.guardarAudio && sessao.audioBlob) reg.audio = sessao.audioBlob;
+  if (cfg.guardarAudio && sessao.audioBlob) reg.audio = sessao.audiosAnteriores?.[0] || sessao.audioBlob;
+  reg.completude = completude(reg.valores, pat?.roteiro || [], sessao.roteiro).pct;
   if (!cfg.guardarAudio) sessao.audioBlob = null;
   await db.salvar('avaliacoes', reg);
   await db.auditar(sessao.editando ? 'avaliacao_editada' : 'avaliacao_criada', { avaliacaoId: reg.id, usuario: cfg.fisioterapeuta, editados: reg.editados });
   sessao.salvo = true;
   toast('Avaliação salva no banco de dados.');
-  if (cfg.enviarAutomatico && cfg.appsScriptUrl) sincronizar(reg).catch(() => {});
+  const rasc = await db.obter('rascunhos', 'atual').catch(() => null);
+  if (rasc?.sessao?.id === sessao.id) await db.remover('rascunhos', 'atual');
+  if (cfg.enviarAutomatico && !reg.demo) await fila.enfileirar('avaliacao', pacoteAvaliacao(reg), { ref: { avaliacaoId: reg.id }, unico: 'av:' + reg.id });
+  await notificarAutomaticamente(reg);
+  processarFila();
   if (sessao.editando) { const id = sessao.id; sessao = null; location.hash = '#/avaliacao/' + id; return; }
   irPara('pesquisa');
 }
 
+// ------------------------------------------------------------------ FILA DE ENVIO (funciona sem internet)
+const fila = criarFila({
+  listar: () => db.listar('fila'),
+  salvar: (o) => db.salvar('fila', o),
+  remover: (id) => db.remover('fila', id),
+  novoId: db.novoId,
+  enviar: async (tipo, dados) => {
+    if (!cfg.appsScriptUrl) throw new Error('Planilha central não configurada.');
+    if (!navigator.onLine) throw new Error('Sem internet no momento.');
+    return enviarParaPlanilha(cfg, tipo, dados);
+  },
+  aoConfirmar: async (item) => {
+    if (item.tipo === 'avaliacao') {
+      const r = await db.obter('avaliacoes', item.ref.avaliacaoId);
+      if (r) { r.sincronizado = true; await db.salvar('avaliacoes', r); }
+    }
+    if (item.tipo === 'notificacao') {
+      const n = await db.obter('notificacoes', item.ref.notificacaoId);
+      if (n) { n.entregue = true; n.entregue_em = new Date().toISOString(); await db.salvar('notificacoes', n); }
+    }
+  },
+});
+
+async function atualizarIndicadorFila() {
+  const n = (await db.listar('fila')).length;
+  const el = $('#filaInd');
+  if (!el) return;
+  el.classList.toggle('oculto', !n);
+  el.textContent = `${n} na fila`;
+  el.title = `${n} envio(s) aguardando internet ou configuração da planilha central`;
+}
+
+async function processarFila({ avisar = false } = {}) {
+  if (!cfg.appsScriptUrl) { await atualizarIndicadorFila(); return null; }
+  const r = await fila.processar();
+  await atualizarIndicadorFila();
+  if (r.enviados) toast(`${r.enviados} envio(s) concluído(s).`);
+  else if (avisar && r.restantes) toast('Não foi possível enviar agora. Tentarei de novo automaticamente.', 'erro');
+  return r;
+}
+
+const pacoteAvaliacao = (reg) => ({ linha: achatar(reg), transcricao: linhasTranscricao([reg]), anamnese: linhasAnamneseEspecifica([reg]) });
+
 async function sincronizar(reg) {
+  await fila.enfileirar('avaliacao', pacoteAvaliacao(reg), { ref: { avaliacaoId: reg.id }, unico: 'av:' + reg.id });
+  return processarFila({ avisar: true });
+}
+
+async function sincronizarEstudos() {
+  const estudos = await db.listar('estudos');
+  await fila.enfileirar('estudos', { estudos: estudosParaPlanilha(estudos) }, { unico: 'estudos' });
+  return processarFila();
+}
+
+/** Busca na planilha as respostas dos pesquisadores ("vou abordar", "incluído", "não incluído"). */
+async function atualizarRespostas({ avisar = false } = {}) {
+  if (!cfg.appsScriptUrl || !navigator.onLine) return 0;
+  const notifs = (await db.listar('notificacoes')).filter((n) => n.entregue && (n.canais || []).some((c) => /e-mail autom/.test(c)));
+  if (!notifs.length) return 0;
   try {
-    await enviarParaPlanilha(cfg, 'avaliacao', { linha: achatar(reg), transcricao: linhasTranscricao([reg]) });
-    reg.sincronizado = true;
-    await db.salvar('avaliacoes', reg);
-    toast('Enviada para a planilha central.');
+    const r = await enviarParaPlanilha(cfg, 'respostas', { ids: notifs.map((n) => n.id) });
+    let mud = 0;
+    for (const n of notifs) {
+      const x = r?.respostas?.[n.id];
+      if (x && x.resposta && x.resposta !== n.resposta) { n.resposta = x.resposta; n.respondido_em = x.respondido_em; await db.salvar('notificacoes', n); mud++; }
+    }
+    if (avisar) toast(mud ? `${mud} nova(s) resposta(s) de pesquisadores.` : 'Nenhuma resposta nova.');
+    return mud;
   } catch (err) {
-    toast('Falha ao enviar para a planilha: ' + err.message, 'erro');
-    throw err;
+    if (avisar) toast('Não foi possível buscar as respostas: ' + err.message, 'erro');
+    return 0;
   }
+}
+
+// ------------------------------------------------------------------ PESQUISA INTEGRADA
+function triagem(reg, estudos) {
+  const av = achatar(reg);
+  const res = avaliarEstudos(estudos, av, (reg.segmentos || []).filter((s) => s.falante !== 'ambiente' && !s.excluido));
+  return { av, notificar: res.filter((r) => deveNotificar(r, cfg)), outros: res.filter((r) => !deveNotificar(r, cfg)) };
+}
+
+async function registrarAviso(reg, r, av, canal, entregue) {
+  const m = montarMensagem(r, av, cfg);
+  const n = {
+    id: db.novoId('nt_'), criado_em: new Date().toISOString(), avaliacaoId: reg.id, estudoId: r.estudo.id,
+    estudoTitulo: r.estudo.titulo, diretorio: r.estudo.diretorio, coordenador: r.estudo.coordenador, email: emailsDoEstudo(r.estudo).join(','),
+    status: r.status, statusTexto: STATUS[r.status], motivos: r.motivos, canais: [canal], assunto: m.assunto, entregue,
+    paciente: av.paciente_nome, patologia: av.diagnostico_principal, fisioterapeuta: av.fisioterapeuta, resposta: '',
+  };
+  await db.salvar('notificacoes', n);
+  await db.auditar('notificacao_pesquisa', { avaliacaoId: reg.id, estudoId: r.estudo.id, canal });
+  return n;
+}
+
+/** Coloca na fila o e-mail ao pesquisador (uma vez por estudo/avaliação). */
+async function avisarPorEmail(reg, r, av) {
+  const ja = (await db.listar('notificacoes')).find((n) => n.avaliacaoId === reg.id && n.estudoId === r.estudo.id && (n.canais || []).some((c) => /e-mail autom/.test(c)));
+  if (ja || !emailsDoEstudo(r.estudo).length) return null;
+  const n = await registrarAviso(reg, r, av, 'e-mail automático', false);
+  await fila.enfileirar('notificacao', montarNotificacao(r, av, cfg, n.id), { ref: { notificacaoId: n.id, avaliacaoId: reg.id } });
+  return n;
+}
+
+/** Chamado ao salvar: avisa automaticamente os pesquisadores dos estudos compatíveis. */
+async function notificarAutomaticamente(reg) {
+  if (!cfg.notificarAutomatico || !reg.consentimento?.pesquisa || reg.demo) return 0;
+  const { av, notificar } = triagem(reg, await db.listar('estudos'));
+  let n = 0;
+  for (const r of notificar) if (await avisarPorEmail(reg, r, av)) n++;
+  if (n) toast(cfg.appsScriptUrl ? `${n} pesquisador(es) será(ão) avisado(s) por e-mail.` : `${n} aviso(s) aguardando a configuração da planilha central.`);
+  return n;
+}
+
+function situacaoAviso(n) {
+  if (!n) return '';
+  if (n.resposta) return `<span class="chip ok">Pesquisador: ${esc(n.resposta)}</span>`;
+  if (n.entregue) return `<span class="chip media">E-mail enviado ${dataBR(n.entregue_em || n.criado_em)} · aguardando resposta</span>`;
+  return `<span class="chip aviso">Na fila de envio${cfg.appsScriptUrl ? ' (sem internet?)' : ' – configure a planilha central'}</span>`;
 }
 
 // 6. Pesquisa integrada (após salvar)
@@ -719,76 +941,96 @@ async function renderPesquisaIntegrada(alvo, reg) {
   const estudos = await db.listar('estudos');
   const notifs = (await db.listar('notificacoes')).filter((n) => n.avaliacaoId === reg.id);
   if (!estudos.length) {
-    alvo.innerHTML = `<div class="alerta info">Nenhum estudo cadastrado. <a href="#/pesquisa">Cadastre os estudos e coordenadores</a> para receber a pré-triagem automática.</div>`;
+    alvo.innerHTML = `<div class="alerta info">Nenhum estudo cadastrado. <a href="#/pesquisa">Cadastre os estudos e pesquisadores</a> para que eles sejam avisados automaticamente.</div>`;
     return;
   }
   if (!reg.consentimento?.pesquisa) {
-    alvo.innerHTML = `<div class="alerta aviso">O paciente não autorizou contato para pesquisa. Nenhuma notificação será enviada.
+    alvo.innerHTML = `<div class="alerta aviso">O paciente não autorizou contato para pesquisa. Nenhum aviso será enviado.
       <div style="margin-top:8px"><button class="btn-peq" id="bAut">Registrar autorização agora</button></div></div>`;
     $('#bAut', alvo).onclick = async () => {
       if (!confirm('Confirma que o paciente autorizou ser contatado por pesquisadores?')) return;
       reg.consentimento = { ...reg.consentimento, pesquisa: true, pesquisa_registrada_em: new Date().toISOString() };
       await db.salvar('avaliacoes', reg);
+      await notificarAutomaticamente(reg);
+      processarFila();
       renderPesquisaIntegrada(alvo, reg);
     };
     return;
   }
-  const av = achatar(reg);
-  const res = avaliarEstudos(estudos, av, reg.segmentos.filter((s) => s.falante !== 'ambiente' && !s.excluido));
-  const notificar = res.filter((r) => deveNotificar(r, cfg));
-  const outros = res.filter((r) => !deveNotificar(r, cfg));
+  const { av, notificar, outros } = triagem(reg, estudos);
   const cls = { elegivel: 'ok', verificar: 'aviso', inelegivel: 'erro', sem_relacao: '' };
+  const pendentesEmail = notificar.filter((r) => emailsDoEstudo(r.estudo).length && !notifs.some((n) => n.estudoId === r.estudo.id && n.canais.some((c) => /e-mail autom/.test(c))));
   alvo.innerHTML = `
-    <p class="sec">Pré-triagem pelos critérios cadastrados de cada estudo. O coordenador confirma a elegibilidade.</p>
-    ${notificar.length ? '' : '<div class="alerta info">Nenhum estudo com patologia compatível.</div>'}
-    ${cfg.appsScriptUrl && notificar.length ? `<button class="btn-pri btn-bloco" id="bTodos" style="margin-bottom:10px">Enviar e-mail a todos os coordenadores (${notificar.length})</button>` : ''}
+    <p class="sec">Pré-triagem pelos critérios de cada estudo. ${cfg.notificarAutomatico ? 'Os pesquisadores são avisados <strong>automaticamente</strong> por e-mail ao salvar.' : 'Aviso automático desligado em Configurações.'} O pesquisador confirma a elegibilidade.</p>
+    ${notificar.length ? '' : '<div class="alerta info">Nenhum estudo com patologia compatível. Os pesquisadores verão isso no resumo diário (“nenhum paciente compatível”).</div>'}
+    ${pendentesEmail.length ? `<button class="btn-pri btn-bloco" id="bTodos" style="margin-bottom:10px">Avisar por e-mail os ${pendentesEmail.length} pesquisador(es) restante(s)</button>` : ''}
     ${notificar.map((r, i) => {
       const m = montarMensagem(r, av, cfg);
       const ja = notifs.filter((n) => n.estudoId === r.estudo.id);
+      const auto = ja.find((n) => n.canais.some((c) => /e-mail autom/.test(c)));
       return `<div class="card">
         <div class="linha entre"><h3>${esc(r.estudo.titulo)}</h3><span class="chip ${cls[r.status]}">${STATUS[r.status]}</span></div>
-        <small class="sec">${esc(r.estudo.diretorio || '')} · Coord.: ${esc(r.estudo.coordenador || '-')}</small>
+        <small class="sec">${esc(r.estudo.diretorio || '')} · ${esc(r.estudo.coordenador || '-')} · ${esc(emailsDoEstudo(r.estudo).join(', ') || 'sem e-mail')}</small>
         <ul style="margin:6px 0;padding-left:18px;font-size:.9rem">${r.motivos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        ${auto ? `<div style="margin:6px 0">${situacaoAviso(auto)}</div>` : ''}
         <details><summary class="sec">Ver mensagem</summary><pre class="msg">${esc(m.corpo)}</pre></details>
         <div class="linha" style="margin-top:8px">
-          ${cfg.appsScriptUrl && r.estudo.email ? `<button class="btn-peq btn-pri" data-auto="${i}">E-mail automático</button>` : ''}
+          ${!auto && emailsDoEstudo(r.estudo).length ? `<button class="btn-peq btn-pri" data-auto="${i}">Avisar por e-mail</button>` : ''}
           ${r.estudo.whatsapp ? `<a class="btn btn-peq" data-canal="whatsapp" data-i="${i}" target="_blank" rel="noopener" href="${esc(linkWhatsApp(r.estudo.whatsapp, m.corpo))}">WhatsApp</a>` : ''}
-          ${r.estudo.email ? `<a class="btn btn-peq" data-canal="email" data-i="${i}" href="${esc(linkEmail(r.estudo.email, m.assunto, m.corpo))}">Abrir e-mail</a>` : ''}
+          ${!cfg.appsScriptUrl && emailsDoEstudo(r.estudo).length ? `<a class="btn btn-peq" data-canal="email manual" data-i="${i}" href="${esc(linkEmail(r.estudo.email, m.assunto, m.corpo))}">Abrir no app de e-mail</a>` : ''}
         </div>
-        ${ja.length ? `<small class="sec">Notificado: ${ja.map((n) => `${dataBR(n.criado_em)} (${n.canais.join(', ')})`).join('; ')}</small>` : ''}
+        ${ja.filter((n) => n !== auto).length ? `<small class="sec">Também enviado: ${ja.filter((n) => n !== auto).map((n) => `${dataBR(n.criado_em)} (${n.canais.join(', ')})`).join('; ')}</small>` : ''}
       </div>`;
     }).join('')}
-    ${outros.length ? `<details class="card"><summary>Estudos sem relação ou não notificados (${outros.length})</summary>${outros.map((r) => `<p><strong>${esc(r.estudo.titulo)}</strong> – ${STATUS[r.status]}<br><small class="sec">${esc(r.motivos.join(' '))}</small></p>`).join('')}</details>` : ''}`;
+    ${outros.length ? `<details class="card"><summary>Estudos sem relação ou não avisados (${outros.length})</summary>${outros.map((r) => `<p><strong>${esc(r.estudo.titulo)}</strong> – ${STATUS[r.status]}<br><small class="sec">${esc(r.motivos.join(' '))}</small></p>`).join('')}</details>` : ''}`;
 
-  const registrar = async (r, canal, ok = true) => {
-    const m = montarMensagem(r, av, cfg);
-    const n = {
-      id: db.novoId('nt_'), criado_em: new Date().toISOString(), avaliacaoId: reg.id, estudoId: r.estudo.id,
-      estudoTitulo: r.estudo.titulo, diretorio: r.estudo.diretorio, coordenador: r.estudo.coordenador, email: r.estudo.email,
-      status: r.status, statusTexto: STATUS[r.status], motivos: r.motivos, canais: [canal], assunto: m.assunto, entregue: ok,
-      paciente: av.paciente_nome, patologia: av.diagnostico_principal, fisioterapeuta: av.fisioterapeuta,
-    };
-    await db.salvar('notificacoes', n);
-    await db.auditar('notificacao_pesquisa', { avaliacaoId: reg.id, estudoId: r.estudo.id, canal });
-    return n;
-  };
-  const enviarAuto = async (r) => {
-    const m = montarMensagem(r, av, cfg);
-    await enviarParaPlanilha(cfg, 'notificacao', { para: r.estudo.email, assunto: m.assunto, corpo: m.corpo, estudo: r.estudo.titulo, diretorio: r.estudo.diretorio || '', coordenador: r.estudo.coordenador || '', status: STATUS[r.status], avaliacao_id: reg.id });
-    await registrar(r, 'e-mail automático');
-  };
   $$('[data-auto]', alvo).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
-    try { await enviarAuto(notificar[b.dataset.auto]); toast('Coordenador notificado por e-mail.'); renderPesquisaIntegrada(alvo, reg); }
-    catch (err) { toast('Falha: ' + err.message, 'erro'); b.disabled = false; }
+    await avisarPorEmail(reg, notificar[b.dataset.auto], av);
+    await processarFila({ avisar: true });
+    renderPesquisaIntegrada(alvo, reg);
   }));
-  $$('[data-canal]', alvo).forEach((a) => a.addEventListener('click', () => setTimeout(async () => { await registrar(notificar[a.dataset.i], a.dataset.canal); renderPesquisaIntegrada(alvo, reg); }, 300)));
+  $$('[data-canal]', alvo).forEach((a) => a.addEventListener('click', () => setTimeout(async () => { await registrarAviso(reg, notificar[a.dataset.i], av, a.dataset.canal, true); renderPesquisaIntegrada(alvo, reg); }, 300)));
   if ($('#bTodos', alvo)) $('#bTodos', alvo).onclick = async () => {
     $('#bTodos', alvo).disabled = true;
-    let ok = 0;
-    for (const r of notificar) { if (!r.estudo.email) continue; try { await enviarAuto(r); ok++; } catch (err) { toast(`${r.estudo.titulo}: ${err.message}`, 'erro'); } }
-    toast(`${ok} coordenador(es) notificado(s).`);
+    for (const r of pendentesEmail) await avisarPorEmail(reg, r, av);
+    await processarFila({ avisar: true });
     renderPesquisaIntegrada(alvo, reg);
+  };
+}
+
+// ------------------------------------------------------------------ HISTÓRICO DO PACIENTE (repositório longitudinal)
+async function telaPaciente(chave) {
+  const avs = await db.listar('avaliacoes');
+  const hist = historico(avs, chave);
+  if (!hist.length) { app.innerHTML = '<p class="vazio">Paciente não encontrado.</p>'; return; }
+  const ult = hist[hist.length - 1].registro;
+  const v = ult.valores || {};
+  const evo = evolucao(hist);
+  const icone = { melhora: '<span class="chip ok">melhora</span>', piora: '<span class="chip erro">piora</span>', estavel: '<span class="chip">–</span>' };
+  app.innerHTML = `
+    <a href="#/" class="btn-link">← Avaliações</a>
+    <div class="card">
+      <h1 style="margin:0">${esc(v.paciente_nome || 'Sem nome')}</h1>
+      <p class="sec">Prontuário ${esc(v.prontuario || '-')} · ${esc(v.idade ?? '-')} anos · ${esc(ult.patologia_nome || v.diagnostico_principal || '')}</p>
+      <p class="sec">${hist.length} avaliação(ões) em ${hist[hist.length - 1].dias} dia(s)</p>
+      <button class="btn-pri btn-peq" id="bReav">Nova reavaliação deste paciente</button>
+    </div>
+    <h2>Evolução</h2>
+    <div class="card tab-rol">${evo.length ? `<table><tr><th>Medida</th><th class="num">Inicial</th><th class="num">Atual</th><th class="num">Diferença</th><th></th></tr>
+      ${evo.map((m) => `<tr><td>${esc(m.rotulo)}</td><td class="num">${m.inicial}</td><td class="num">${m.atual}</td><td class="num">${m.valores.length > 1 ? (m.diferenca > 0 ? '+' : '') + m.diferenca : '–'}</td><td>${m.valores.length > 1 ? icone[m.sentido] : '<small class="sec">1 medida</small>'}</td></tr>`).join('')}</table>`
+      : '<p class="sec">Nenhuma medida numérica registrada (EVA, Berg, Barthel, TC6, SpO₂…).</p>'}</div>
+    <h2>Linha do tempo</h2>
+    ${hist.slice().reverse().map((h) => `<a class="card item lista-av" style="display:block;text-decoration:none;color:inherit" href="#/avaliacao/${esc(h.registro.id)}">
+      <div class="linha entre"><strong>${h.numero}ª · ${esc(h.registro.valores?.tipo_avaliacao || 'Avaliação')}</strong><span class="chip">${h.numero === 1 ? 'início' : `dia ${h.dias}`}</span></div>
+      <small class="sec">${dataBR(h.registro.criado_em)} · ${esc(h.registro.fisioterapeuta || '')}${h.registro.completude != null ? ` · completude ${h.registro.completude}%` : ''}</small>
+    </a>`).join('')}`;
+  $('#bReav').onclick = () => {
+    if (sessao && !sessao.salvo && sessao.etapa !== 'consentimento' && !confirm('Descartar a avaliação em andamento?')) return;
+    novaSessao();
+    sessao.prefill = { paciente_nome: v.paciente_nome || '', prontuario: v.prontuario || '', data_nascimento: v.data_nascimento || '', sexo: v.sexo || '', tipo_avaliacao: 'Reavaliação' };
+    sessao.patologiaId = ult.patologia_id || null;
+    location.hash = '#/nova';
   };
 }
 
@@ -802,7 +1044,8 @@ async function telaAvaliacao(id) {
     <a href="#/" class="btn-link">← Avaliações</a>
     <div class="card">
       <div class="linha entre"><h1 style="margin:0">${esc(v.paciente_nome || 'Sem nome')}</h1><span class="chip ${reg.sincronizado ? 'ok' : ''}">${reg.sincronizado ? 'na planilha' : 'somente local'}</span></div>
-      <p class="sec">${esc(v.diagnostico_principal || '')}${v.cid10 ? ' · CID ' + esc(v.cid10) : ''}<br>${dataBR(reg.criado_em)} · ${esc(reg.fisioterapeuta)}${reg.demo ? ' · <strong>demonstração</strong>' : ''}</p>
+      <p class="sec">${esc(v.tipo_avaliacao || '')}${v.tipo_avaliacao ? ' · ' : ''}${esc(v.diagnostico_principal || '')}${v.cid10 ? ' · CID ' + esc(v.cid10) : ''}<br>${dataBR(reg.criado_em)} · ${esc(reg.fisioterapeuta)}${reg.completude != null ? ` · completude ${reg.completude}%` : ''}${reg.demo ? ' · <strong>demonstração</strong>' : ''}</p>
+      ${chavePaciente(v) ? `<p><a href="#/paciente/${encodeURIComponent(chavePaciente(v))}">Histórico e evolução do paciente →</a></p>` : ''}
       <div class="linha">
         <button class="btn-peq" id="bEditar">Editar</button>
         <button class="btn-peq" id="bXlsx">Planilha (.xlsx)</button>
@@ -834,7 +1077,7 @@ async function telaAvaliacao(id) {
     location.hash = '#/nova';
   };
   $('#bXlsx').onclick = () => baixarXLSX(`avaliacao_${reg.id}.xlsx`, { Avaliacao: linhasIdentificadas([reg]), Transcricao: linhasTranscricao([reg]) }).catch((e) => toast(e.message, 'erro'));
-  if ($('#bSync')) $('#bSync').onclick = () => sincronizar(reg).then(() => telaAvaliacao(id)).catch(() => {});
+  if ($('#bSync')) $('#bSync').onclick = () => sincronizar(reg).then(() => telaAvaliacao(id));
   $('#bExcluir').onclick = async () => {
     if (!confirm('Excluir definitivamente esta avaliação deste aparelho?')) return;
     await db.remover('avaliacoes', id);
@@ -847,56 +1090,82 @@ async function telaAvaliacao(id) {
 // ------------------------------------------------------------------ PESQUISA (estudos e coordenadores)
 async function telaPesquisa(editarId) {
   const estudos = (await db.listar('estudos')).sort((a, b) => (a.diretorio || '').localeCompare(b.diretorio || '') || a.titulo.localeCompare(b.titulo));
-  const notifs = (await db.listar('notificacoes')).sort((a, b) => b.criado_em.localeCompare(a.criado_em)).slice(0, 50);
-  const e = estudos.find((x) => x.id === editarId) || { ativo: true, sexo: 'todos' };
+  const todas = (await db.listar('notificacoes')).sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+  const notifs = todas.slice(0, 60);
+  const e = estudos.find((x) => x.id === editarId) || { ativo: true, sexo: 'todos', resumo: 'diario' };
+  const desde7 = Date.now() - 7 * 86400000;
+  const painel = (x) => {
+    const ns = todas.filter((n) => n.estudoId === x.id);
+    const sem = ns.filter((n) => new Date(n.criado_em).getTime() >= desde7).length;
+    const inc = ns.filter((n) => n.resposta === RESPOSTAS.incluido).length;
+    const abord = ns.filter((n) => n.resposta === RESPOSTAS.abordar).length;
+    const pend = ns.filter((n) => n.entregue && !n.resposta && n.status !== 'inelegivel').length;
+    return `<div class="grade" style="grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0;text-align:center">
+      ${[['Avisos', ns.length], ['Últimos 7 dias', sem], ['Abordados', abord], ['Incluídos', inc]].map(([r, v]) => `<div style="background:var(--sup2);border-radius:8px;padding:6px"><div class="num" style="font-size:1.3rem;font-weight:700">${v}</div><small class="sec">${r}</small></div>`).join('')}
+    </div>${pend ? `<small class="sec">${pend} aviso(s) aguardando resposta do pesquisador.</small>` : ''}`;
+  };
   app.innerHTML = `
     <h1>Pesquisa integrada</h1>
-    <p class="sec">Cadastre cada estudo com seu coordenador e critérios. Quando um paciente compatível for avaliado, o coordenador recebe um aviso com nome do paciente, patologia, fisioterapeuta avaliador e o resultado da pré-triagem.</p>
-    <form class="card" id="fEstudo">
-      <h3>${e.id ? 'Editar estudo' : 'Novo estudo'}</h3>
+    <p class="sec">Cadastre cada estudo com o(s) e-mail(s) dos pesquisadores. Quando chega um paciente compatível, eles recebem <strong>automaticamente</strong> um e-mail com nome do paciente, patologia, fisioterapeuta avaliador e resultado da pré-triagem, e respondem com um toque. Também recebem um <strong>resumo diário dizendo se chegou ou não</strong> paciente compatível.</p>
+    ${!cfg.appsScriptUrl ? '<div class="alerta aviso">Para enviar e-mails automaticamente, configure a planilha central (Google Apps Script) em <a href="#/config">Configurações</a>. Até lá, os avisos ficam guardados na fila.</div>' : ''}
+    <details class="card" ${e.id || !estudos.length ? 'open' : ''} id="dEstudo"><summary><strong>${e.id ? 'Editar estudo' : '+ Cadastrar novo estudo'}</strong></summary>
+    <form id="fEstudo" style="margin-top:10px">
       <div class="grade">
         <div class="campo"><label for="eTit" class="obrig">Título do estudo</label><input id="eTit" required value="${esc(e.titulo)}"></div>
         <div class="campo"><label for="eDir">Diretório / linha de pesquisa</label><input id="eDir" value="${esc(e.diretorio)}" placeholder="ex.: Neurofuncional"></div>
         <div class="campo"><label for="eCoord" class="obrig">Coordenador(a)</label><input id="eCoord" required value="${esc(e.coordenador)}"></div>
-        <div class="campo"><label for="eEmail">E-mail do coordenador</label><input id="eEmail" type="email" value="${esc(e.email)}"></div>
+        <div class="campo"><label for="eEmail" class="obrig">E-mail(s) dos pesquisadores</label><input id="eEmail" type="email" multiple required value="${esc(e.email)}" placeholder="coord@…, aluno@…"></div>
         <div class="campo"><label for="eWpp">WhatsApp (com DDD)</label><input id="eWpp" type="tel" value="${esc(e.whatsapp)}" placeholder="11 99999-9999"></div>
+        <div class="campo"><label for="eResumo">Resumo “chegou ou não”</label><select id="eResumo"><option value="diario">Diário</option><option value="semanal">Semanal (segundas)</option><option value="nenhum">Não enviar</option></select></div>
         <div class="campo"><label for="eSexo">Sexo</label><select id="eSexo"><option value="todos">Todos</option><option value="F">Feminino</option><option value="M">Masculino</option></select></div>
         <div class="campo"><label for="eMin">Idade mínima</label><input id="eMin" type="number" value="${esc(e.idadeMin)}"></div>
         <div class="campo"><label for="eMax">Idade máxima</label><input id="eMax" type="number" value="${esc(e.idadeMax)}"></div>
       </div>
       <div class="campo"><label for="ePat">Patologias-alvo (separadas por vírgula)</label><input id="ePat" list="dlPat" value="${esc(e.patologias)}" placeholder="ex.: AVC, acidente vascular cerebral">
-        <datalist id="dlPat">${DIAGNOSTICOS.map((d) => `<option value="${esc(d.label)}">`).join('')}</datalist></div>
+        <datalist id="dlPat">${[...new Set([...(_pats || []).map((p) => p.nome), ...DIAGNOSTICOS.map((d) => d.label)])].map((d) => `<option value="${esc(d)}">`).join('')}</datalist></div>
       <div class="campo"><label for="eCid">CID-10 alvo (prefixos, separados por vírgula)</label><input id="eCid" value="${esc(e.cids)}" placeholder="ex.: I6, G45"></div>
       <div class="campo"><label for="eExc">Critérios de exclusão (palavras, separadas por vírgula)</label><input id="eExc" value="${esc(e.exclusao)}" placeholder="ex.: marcapasso, gestante, demência"></div>
       <label class="check"><input type="checkbox" id="eAtivo" ${e.ativo !== false ? 'checked' : ''}> Estudo ativo (recrutando)</label>
       <div class="linha"><button class="btn-pri" type="submit">${e.id ? 'Salvar alterações' : 'Cadastrar estudo'}</button>${e.id ? '<button type="button" id="eCancel">Cancelar</button>' : ''}</div>
-    </form>
-    <h2>Estudos cadastrados (${estudos.length})</h2>
+    </form></details>
+    <div class="linha entre"><h2>Estudos e recrutamento (${estudos.length})</h2>${cfg.appsScriptUrl ? '<button class="btn-peq" id="bResp">Atualizar respostas</button>' : ''}</div>
     ${estudos.map((x) => `<div class="card">
-      <div class="linha entre"><h3>${esc(x.titulo)}</h3><span class="chip ${x.ativo !== false ? 'ok' : ''}">${x.ativo !== false ? 'ativo' : 'inativo'}</span></div>
-      <small class="sec">${esc(x.diretorio || 'Sem diretório')} · ${esc(x.coordenador)} ${x.email ? '· ' + esc(x.email) : ''}</small>
-      <p style="font-size:.9rem">Alvo: ${esc([x.patologias, x.cids].filter(Boolean).join(' | ') || '-')} · Idade: ${esc(x.idadeMin || '–')} a ${esc(x.idadeMax || '–')}${x.exclusao ? ' · Exclusão: ' + esc(x.exclusao) : ''}</p>
+      <div class="linha entre"><h3>${esc(x.titulo)}</h3><span class="chip ${x.ativo !== false ? 'ok' : ''}">${x.ativo !== false ? 'recrutando' : 'inativo'}</span></div>
+      <small class="sec">${esc(x.diretorio || 'Sem diretório')} · ${esc(x.coordenador)} · ${esc(emailsDoEstudo(x).join(', ') || 'sem e-mail')} · resumo ${esc({ diario: 'diário', semanal: 'semanal', nenhum: 'desligado' }[x.resumo || 'diario'])}</small>
+      ${painel(x)}
+      <p style="font-size:.88rem;margin-top:6px">Alvo: ${esc([x.patologias, x.cids].filter(Boolean).join(' | ') || '-')} · Idade: ${esc(x.idadeMin || '–')} a ${esc(x.idadeMax || '–')}${x.exclusao ? ' · Exclusão: ' + esc(x.exclusao) : ''}</p>
       <div class="linha"><button class="btn-peq" data-ed="${esc(x.id)}">Editar</button><button class="btn-peq btn-perigo" data-rm="${esc(x.id)}">Remover</button></div>
     </div>`).join('') || '<p class="vazio">Nenhum estudo cadastrado.</p>'}
-    <h2>Notificações enviadas</h2>
-    <div class="card tab-rol">${notifs.length ? `<table><tr><th>Data</th><th>Estudo</th><th>Paciente</th><th>Status</th><th>Canal</th></tr>
-      ${notifs.map((n) => `<tr><td>${dataBR(n.criado_em)}</td><td>${esc(n.estudoTitulo)}</td><td>${esc(n.paciente || '')}</td><td>${esc(n.statusTexto)}</td><td>${esc(n.canais.join(', '))}</td></tr>`).join('')}</table>` : '<p class="vazio">Nenhuma notificação ainda.</p>'}</div>`;
+    <h2>Avisos enviados</h2>
+    <div class="card tab-rol">${notifs.length ? `<table><tr><th>Data</th><th>Estudo</th><th>Paciente</th><th>Pré-triagem</th><th>Envio</th><th>Resposta</th></tr>
+      ${notifs.map((n) => `<tr><td>${dataBR(n.criado_em)}</td><td>${esc(n.estudoTitulo)}</td><td><a href="#/avaliacao/${esc(n.avaliacaoId)}">${esc(n.paciente || '-')}</a></td><td>${esc(n.statusTexto)}</td>
+        <td>${n.entregue ? esc(n.canais.join(', ')) : '<span class="chip aviso">na fila</span>'}</td><td>${n.resposta ? `<span class="chip ok">${esc(n.resposta)}</span>` : '<span class="sec">–</span>'}</td></tr>`).join('')}</table>` : '<p class="vazio">Nenhum aviso ainda.</p>'}</div>`;
   $('#eSexo').value = e.sexo || 'todos';
+  $('#eResumo').value = e.resumo || 'diario';
   $('#fEstudo').onsubmit = async (ev) => {
     ev.preventDefault();
     const obj = {
       id: e.id || db.novoId('es_'), titulo: $('#eTit').value.trim(), diretorio: $('#eDir').value.trim(), coordenador: $('#eCoord').value.trim(),
-      email: $('#eEmail').value.trim(), whatsapp: $('#eWpp').value.trim(), sexo: $('#eSexo').value, idadeMin: $('#eMin').value, idadeMax: $('#eMax').value,
-      patologias: $('#ePat').value.trim(), cids: $('#eCid').value.trim(), exclusao: $('#eExc').value.trim(), ativo: $('#eAtivo').checked,
+      email: $('#eEmail').value.trim(), whatsapp: $('#eWpp').value.trim(), resumo: $('#eResumo').value, sexo: $('#eSexo').value,
+      idadeMin: $('#eMin').value, idadeMax: $('#eMax').value, patologias: $('#ePat').value.trim(), cids: $('#eCid').value.trim(),
+      exclusao: $('#eExc').value.trim(), ativo: $('#eAtivo').checked,
     };
     if (!obj.patologias && !obj.cids) { toast('Informe ao menos uma patologia-alvo ou CID.', 'erro'); return; }
+    if (!emailsDoEstudo(obj).length) { toast('Informe ao menos um e-mail válido.', 'erro'); return; }
     await db.salvar('estudos', obj);
     toast('Estudo salvo.');
+    sincronizarEstudos();
     telaPesquisa();
   };
   if ($('#eCancel')) $('#eCancel').onclick = () => telaPesquisa();
+  if ($('#bResp')) $('#bResp').onclick = async () => { await atualizarRespostas({ avisar: true }); telaPesquisa(); };
   $$('[data-ed]').forEach((b) => (b.onclick = () => telaPesquisa(b.dataset.ed)));
-  $$('[data-rm]').forEach((b) => (b.onclick = async () => { if (confirm('Remover este estudo?')) { await db.remover('estudos', b.dataset.rm); telaPesquisa(); } }));
+  $$('[data-rm]').forEach((b) => (b.onclick = async () => { if (confirm('Remover este estudo?')) { await db.remover('estudos', b.dataset.rm); sincronizarEstudos(); telaPesquisa(); } }));
+  // busca respostas novas em segundo plano
+  if (!editarId && cfg.appsScriptUrl && navigator.onLine && !telaPesquisa._buscando) {
+    telaPesquisa._buscando = true;
+    atualizarRespostas().then((m) => { telaPesquisa._buscando = false; if (m && location.hash === '#/pesquisa') telaPesquisa(); });
+  }
 }
 
 // ------------------------------------------------------------------ DADOS (planilha / Big Data)
@@ -909,6 +1178,7 @@ async function telaDados() {
   const top = Object.entries(porDiag).sort((a, b) => b[1] - a[1]);
   const max = top[0]?.[1] || 1;
   const pend = avs.filter((a) => !a.sincronizado).length;
+  const filaItens = (await db.listar('fila')).sort((a, b) => a.criado_em.localeCompare(b.criado_em));
   const dataArq = new Date().toISOString().slice(0, 10);
   app.innerHTML = `
     <h1>Banco de dados</h1>
@@ -928,7 +1198,11 @@ async function telaDados() {
     </div>
     <h2>Planilha central (Google Planilhas)</h2>
     <div class="card pilha">
-      ${cfg.appsScriptUrl ? `<button class="btn-bloco" id="xSync" ${pend ? '' : 'disabled'}>Enviar ${pend} pendente(s)</button>` : '<p class="sec">Configure a URL do Apps Script em <a href="#/config">Configurações</a> para consolidar as avaliações de toda a equipe numa planilha única (gratuito).</p>'}
+      ${cfg.appsScriptUrl ? `<button class="btn-bloco" id="xSync" ${pend ? '' : 'disabled'}>Colocar ${pend} avaliação(ões) não enviada(s) na fila</button>` : '<p class="sec">Configure a URL do Apps Script em <a href="#/config">Configurações</a> para consolidar as avaliações de toda a equipe numa planilha única e enviar os e-mails aos pesquisadores (gratuito).</p>'}
+      <h3 style="margin-top:8px">Fila de envio (${filaItens.length})</h3>
+      ${filaItens.length ? `<div class="tab-rol"><table><tr><th>Tipo</th><th>Desde</th><th>Tentativas</th><th>Último erro</th></tr>${filaItens.map((f) => `<tr><td>${esc({ avaliacao: 'Avaliação', notificacao: 'Aviso a pesquisador', estudos: 'Lista de estudos' }[f.tipo] || f.tipo)}</td><td>${dataBR(f.criado_em)}</td><td class="num">${f.tentativas}</td><td><small>${esc(f.ultimoErro || '–')}</small></td></tr>`).join('')}</table></div>
+        <button class="btn-pri btn-bloco" id="xFila">Enviar agora</button>` : '<p class="sec">Nada pendente. Tudo o que foi salvo já chegou à planilha central.</p>'}
+      <small class="sec">Sem internet, nada se perde: a fila é enviada sozinha quando a conexão volta.</small>
     </div>
     <h2>Avaliações por patologia</h2>
     <div class="card">${top.length ? top.map(([d, n]) => `<div style="margin:6px 0"><div class="linha entre"><span style="font-size:.9rem">${esc(d)}</span><span class="num">${n}</span></div><div class="barra"><i style="width:${(n / max) * 100}%"></i></div></div>`).join('') : '<p class="vazio">Sem dados ainda.</p>'}</div>
@@ -948,11 +1222,11 @@ async function telaDados() {
   };
   if ($('#xSync')) $('#xSync').onclick = async () => {
     $('#xSync').disabled = true;
-    let ok = 0;
-    for (const a of avs.filter((x) => !x.sincronizado)) { try { await sincronizar(a); ok++; } catch { break; } }
-    toast(`${ok} avaliação(ões) enviada(s).`);
+    for (const a of avs.filter((x) => !x.sincronizado)) await fila.enfileirar('avaliacao', pacoteAvaliacao(a), { ref: { avaliacaoId: a.id }, unico: 'av:' + a.id });
+    await processarFila({ avisar: true });
     telaDados();
   };
+  if ($('#xFila')) $('#xFila').onclick = async () => { $('#xFila').disabled = true; await processarFila({ avisar: true }); telaDados(); };
   $('#xBackup').onclick = async () => {
     const b = await db.backupCompleto();
     for (const a of b.dados.avaliacoes) delete a.audio;
@@ -1186,12 +1460,13 @@ async function telaConfig() {
       <fieldset><legend>Pesquisa integrada</legend>
         <div class="campo"><label for="cIdent">Identificação do paciente nas notificações</label>
           <select id="cIdent"><option value="completa">Nome completo + prontuário</option><option value="iniciais">Somente iniciais + prontuário (mais privado)</option></select></div>
+        <label class="check"><input type="checkbox" id="cNotAuto" ${cfg.notificarAutomatico ? 'checked' : ''}> <span><strong>Avisar os pesquisadores automaticamente</strong> por e-mail ao salvar a avaliação (quando o paciente autorizou contato)</span></label>
         <label class="check"><input type="checkbox" id="cInel" ${cfg.notificarInelegiveis ? 'checked' : ''}> Avisar também os coordenadores quando o paciente tem a patologia mas <strong>não</strong> entra no estudo</label>
       </fieldset>
       <fieldset><legend>Planilha central e e-mails (Google Apps Script – gratuito)</legend>
         <div class="campo"><label for="cUrl">URL do App da Web</label><input id="cUrl" type="url" value="${esc(cfg.appsScriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="campo"><label for="cTok">Token de acesso (o mesmo definido no script)</label><input id="cTok" type="password" value="${esc(cfg.appsScriptToken)}" autocomplete="off"></div>
-        <label class="check"><input type="checkbox" id="cAuto" ${cfg.enviarAutomatico ? 'checked' : ''}> Enviar cada avaliação automaticamente ao salvar</label>
+        <label class="check"><input type="checkbox" id="cAuto" ${cfg.enviarAutomatico ? 'checked' : ''}> Enviar cada avaliação automaticamente para a planilha central ao salvar</label>
         <button type="button" id="bTeste" class="btn-peq">Testar conexão</button>
         <p class="sec" style="font-size:.85rem">Passo a passo no README do projeto (pasta <code>apps-script</code>).</p>
       </fieldset>
@@ -1210,7 +1485,7 @@ async function telaConfig() {
   const ler = () => ({
     ...cfg, fisioterapeuta: $('#cNome').value.trim(), crefito: $('#cCref').value.trim(), setor: $('#cSetor').value.trim(), instituicao: $('#cInst').value.trim(),
     modelo: $('#cModelo').value, dispositivo: $('#cDisp').value, rigorVozes: Number($('#cRigor').value), reducaoRuido: $('#cRuido').checked, portaoVozes: $('#cPortao').checked, guardarAudio: $('#cAudio').checked,
-    identificacaoNotificacao: $('#cIdent').value, notificarInelegiveis: $('#cInel').checked,
+    identificacaoNotificacao: $('#cIdent').value, notificarInelegiveis: $('#cInel').checked, notificarAutomatico: $('#cNotAuto').checked,
     appsScriptUrl: $('#cUrl').value.trim(), appsScriptToken: $('#cTok').value, enviarAutomatico: $('#cAuto').checked,
   });
   $('#fCfg').onsubmit = async (e) => {
@@ -1221,7 +1496,12 @@ async function telaConfig() {
     $('#instituicao').textContent = cfg.instituicao;
   };
   $('#bTeste').onclick = async () => {
-    try { const r = await enviarParaPlanilha(ler(), 'teste', { quando: new Date().toISOString() }); toast(r?.msg || 'Conexão OK.'); }
+    try {
+      const r = await enviarParaPlanilha(ler(), 'teste', { quando: new Date().toISOString() });
+      toast((r?.msg || 'Conexão OK.') + ' Resumo diário aos pesquisadores agendado.');
+      cfg = ler(); await db.salvarConfig(cfg);
+      await sincronizarEstudos();
+    }
     catch (err) { toast(err.message, 'erro'); }
   };
   $('#bPre').onclick = async () => {
@@ -1249,6 +1529,11 @@ async function telaConfig() {
   if (!(await db.listar('patologias')).length) for (const p of PATOLOGIAS_PADRAO) await db.salvar('patologias', p);
   window.addEventListener('hashchange', rota);
   await rota();
+  // fila de envio: ao abrir, quando a internet volta e a cada minuto
+  processarFila();
+  window.addEventListener('online', () => processarFila());
+  setInterval(() => { if (navigator.onLine) processarFila(); }, 60000);
+  verificarRascunho();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
   }

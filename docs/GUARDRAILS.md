@@ -38,6 +38,10 @@ O objetivo dos guardrails é garantir que **nada entre no prontuário ou no banc
 | G19 | Planilha registra quais campos foram automáticos, quais foram editados e todos os alertas – permite medir a acurácia do NLP ao longo do tempo. |
 | G20 | **Auditoria**: criação, edição, exclusão, exportação e notificações ficam registradas (store `auditoria`). |
 | G22 | Roteiro específico da patologia usa o mesmo motor com negação, pergunta e resposta e exclusão de vozes do ambiente; respostas padronizadas por opções. Patologia sugerida pelo diagnóstico fica marcada como “sugerida” até o fisioterapeuta confirmar. |
+| G23 | **Aviso ao pesquisador só com aceite** do paciente para contato; nunca para avaliações de demonstração. Reenvio pela fila é idempotente (o Apps Script ignora IDs já enviados), então não há e-mail duplicado. |
+| G24 | **Resposta do pesquisador assinada** (HMAC com o TOKEN) e confirmada numa página, o que evita registro falso por link adulterado ou por antivírus que abre links automaticamente. |
+| G25 | **Completude antes de salvar**: o fisioterapeuta vê o que não foi captado e pode gravar um complemento. Campos editados à mão são preservados ao somar o complemento. |
+| G26 | **Rascunho da gravação** guardado no aparelho a cada 15 s; o rascunho só é apagado quando a avaliação correspondente é salva. |
 | G21 | Pesquisa: só notifica se o paciente aceitou contato; triagem é rotulada como **pré-triagem** e critérios de exclusão respeitam negação. |
 
 ## Limitações conhecidas (seja transparente com a equipe)

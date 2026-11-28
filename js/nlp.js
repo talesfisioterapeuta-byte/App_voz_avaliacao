@@ -574,6 +574,12 @@ export function extrair(segmentos, opcoes = {}) {
     C.numerico('idade', 'Idade', cands, 0, 120);
   }
 
+  // ---------------- Tipo de avaliação (dito pelo fisioterapeuta)
+  for (const [, s] of matches(incl, /\b(reavaliacao|reavaliando|avaliacao de alta|alta (?:fisioterapeutica|da fisioterapia|hospitalar)|(?:recebe|recebendo|tera|vai ter) alta)\b/, (x) => x.falante !== 'paciente' && x.falante !== 'acompanhante')) {
+    C.texto('tipo_avaliacao', /reavali/.test(s.n) ? 'Reavaliação' : 'Alta', 'media', [s]);
+    break;
+  }
+
   // ---------------- Sexo (somente declaração explícita – não inferimos pelo nome ou tratamento)
   {
     for (const [m, s] of matches(incl, /\b(?:sexo|genero)\s*:?\s*(masculino|feminino)\b|\bpaciente\s+(?:do sexo\s+)?(masculino|feminina|feminino)\b/)) {

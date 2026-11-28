@@ -24,8 +24,8 @@ Funciona também como **repositório de patologias**: cada patologia tem um rote
    **1º ruído da sala** (5 s sem ninguém falar, com o barulho normal) → **2º fisioterapeuta** (10 s; pode ser salvo) → **3º paciente** (10 s) → 4º acompanhante (opcional). O app mostra quanto cada voz se destaca do ruído (dB) e a qualidade da separação.
 3. **Gravação** – botão grande, cronômetro, medidor de nível, pausa e tela sempre ligada, com o **roteiro de anamnese** (comum + específico da patologia) na tela como checklist. Também aceita um arquivo de áudio.
 4. **Processamento para sala barulhenta**, veja abaixo.
-5. **Revisão** – formulário preenchido com selo de confiança e o **trecho de origem** de cada campo, a patologia do repositório (sugerida pelo diagnóstico) e a anamnese específica. Na aba de transcrição dá para corrigir falante/texto e reaplicar a extração. Salvar exige confirmação.
-6. **Pesquisa integrada** – compara o paciente com os estudos cadastrados (patologia/CID, idade, sexo, critérios de exclusão) e envia ao coordenador: **nome do paciente, patologia, fisioterapeuta avaliador, setor/leito e se entra ou não no estudo** (por e-mail automático, WhatsApp ou e-mail manual).
+5. **Revisão** – mostra a **completude da avaliação** e o que ainda falta perguntar, com o botão *Gravar complemento agora* enquanto o paciente ainda está presente. Também traz o formulário preenchido com selo de confiança e o **trecho de origem** de cada campo, a patologia do repositório (sugerida pelo diagnóstico) e a anamnese específica. Na aba de transcrição dá para corrigir falante/texto e reaplicar a extração. Salvar exige confirmação.
+6. **Pesquisa integrada (automática)** – ao salvar, o paciente é comparado com os estudos cadastrados (patologia/CID, idade, sexo, critérios de exclusão). Os pesquisadores dos estudos compatíveis recebem **automaticamente** um e-mail com **nome do paciente, patologia, fisioterapeuta avaliador, setor/leito e se entra ou não no estudo**, e respondem com um toque. Veja [Envio aos pesquisadores](#envio-aos-pesquisadores).
 
 Use **“Testar com exemplo”** na tela inicial para ver o fluxo completo sem microfone.
 
@@ -60,6 +60,32 @@ Lista completa: [`docs/DICIONARIO_DE_DADOS.md`](docs/DICIONARIO_DE_DADOS.md). Re
 
 **Dica para a equipe:** dite em voz alta o que for medido – “pressão arterial doze por oito”, “saturação noventa e cinco”, “Berg trinta e oito”, “força grau três no membro superior direito”.
 
+## Envio aos pesquisadores
+
+```
+salvar avaliação ─► pré-triagem por estudo ─► FILA no aparelho ─► Apps Script ─► e-mail ao(s) pesquisador(es)
+                    (patologia, idade,        (sem internet,      (planilha)      botões: Vou abordar /
+                     exclusões c/ negação)     nada se perde)                      Incluído / Não incluído
+                                                                      │
+                                         todo dia às 7h ──────────────┴─► RESUMO por estudo:
+                                                                          "chegaram N pacientes" ou
+                                                                          "nenhum paciente compatível"
+```
+
+- **Automático:** não depende de o fisioterapeuta lembrar de enviar. Só é disparado se o paciente autorizou contato por pesquisadores (registrado na etapa 1). Pode ser desligado em Configurações.
+- **Vários pesquisadores por estudo:** e-mails separados por vírgula (coordenador, alunos, equipe).
+- **Sem internet:** avaliações e avisos ficam na **fila de envio** do aparelho (indicador *“N na fila”* no topo) e são enviados sozinhos quando a conexão volta. Reenvios nunca geram e-mail duplicado.
+- **“Chegou ou não?”:** cada estudo recebe um **resumo diário** (ou semanal, às segundas), mesmo quando **nenhum** paciente compatível chegou. Assim, o silêncio nunca fica ambíguo.
+- **Resposta do pesquisador:** os botões do e-mail registram *Vou abordar*, *Incluído no estudo* ou *Não incluído*, com uma página de confirmação que evita cliques automáticos de antivírus. A resposta aparece no app (aba Pesquisa) e na planilha.
+- **Painel de recrutamento** por estudo na aba Pesquisa, com avisos, últimos 7 dias, abordados e incluídos.
+
+## Captação e organização dos dados
+
+- **Completude:** 17 itens essenciais + o roteiro específico da patologia. Antes de salvar, o app mostra o que falta e permite **gravar um complemento**, que é somado à transcrição sem perder as correções.
+- **Qualidade ao vivo** durante a gravação: *Captando bem*, *Voz baixa – aproxime o celular*, *Não estou ouvindo vozes*, *Som saturando*.
+- **Gravação protegida:** o áudio é guardado no aparelho a cada 15 s. Se o app fechar ou o celular desligar, a tela inicial oferece **Recuperar e processar**.
+- **Histórico do paciente:** avaliações do mesmo prontuário são agrupadas (*Avaliação inicial → Reavaliação → Alta*). O tipo é detectado na fala ou definido automaticamente. A tela do paciente mostra a **evolução** das medidas (EVA, Berg, Barthel, MIF, TC6, TUG, MRC, mMRC, SpO₂…), indicando melhora ou piora, e tem o botão *Nova reavaliação deste paciente* com os dados de identificação já preenchidos.
+
 ## Banco de dados e Big Data
 
 | Saída | Conteúdo | Uso |
@@ -67,8 +93,8 @@ Lista completa: [`docs/DICIONARIO_DE_DADOS.md`](docs/DICIONARIO_DE_DADOS.md). Re
 | **Planilha completa (.xlsx)** | Abas *Avaliações*, *Anamnese específica* (formato longo: uma linha por pergunta), *Transcrições*, *Notificações*, *Dicionário* | Equipe assistencial |
 | **Planilha por patologia (.xlsx)** | Pacientes da patologia, com uma coluna por pergunta do roteiro | Repositório / pesquisa |
 | **CSV identificado** | Uma linha por avaliação (abre no Excel em pt-BR) | Equipe assistencial |
-| **Base pseudonimizada (.csv)** | Sem nome, prontuário, nascimento, leito, avaliador e textos livres; paciente identificado por código SHA-256 com chave secreta do serviço; idade em faixa etária; patologia, área e as respostas padronizadas do roteiro específico | Pesquisa / Big Data |
-| **Google Planilhas (opcional)** | Planilha central única com as avaliações de toda a equipe | Consolidação |
+| **Base pseudonimizada (.csv)** | Sem nome, prontuário, nascimento, leito, avaliador e textos livres; paciente identificado por código SHA-256 com chave secreta do serviço; idade em faixa etária; patologia, área, respostas padronizadas do roteiro específico, **nº da avaliação do paciente e dias desde a primeira** (estudos longitudinais) | Pesquisa / Big Data |
+| **Google Planilhas (central)** | Abas `Avaliacoes`, `AnamneseEspecifica`, `Transcricoes`, `Estudos`, `Notificacoes` (com resposta do pesquisador) e `Resumos` | Consolidação da equipe |
 | **Backup .json** | Tudo, para trocar de aparelho | Segurança |
 
 Cada linha guarda também: campos preenchidos automaticamente, campos corrigidos, alertas de guardrail, qualidade da separação de vozes e versões do app/NLP – útil para auditar e publicar a acurácia do sistema.
@@ -88,19 +114,21 @@ O app já está publicado de forma automática:
 > Microfone exige HTTPS, que o GitHub Pages já fornece. Para testar no computador: `npm start` e abra `http://localhost:8080`.
 > Com repositório público, o **código** fica público, mas **nenhum dado de paciente** vai para o GitHub: os dados ficam no aparelho e na planilha do serviço.
 
-## Planilha central + e-mail aos coordenadores (Google Apps Script, gratuito)
+## Planilha central + e-mail aos pesquisadores (Google Apps Script, gratuito)
 
 1. Crie uma planilha no Google Drive (preferencialmente conta institucional).
 2. *Extensões → Apps Script*, apague o conteúdo e cole [`apps-script/Code.gs`](apps-script/Code.gs).
-3. *Configurações do projeto (engrenagem) → Propriedades do script →* adicione `TOKEN` com uma senha longa.
-4. *Implantar → Nova implantação → Tipo: App da Web*; Executar como **Eu**; Acesso **Qualquer pessoa**. Autorize.
-5. Copie a URL que termina em `/exec`. No app: **Configurações → URL do App da Web** + **Token** → *Testar conexão*.
+3. *Configurações do projeto (engrenagem) → Propriedades do script →* adicione `TOKEN` com uma senha longa. Opcional: `HORA_RESUMO` (hora do resumo diário; padrão 7).
+4. *Implantar → Nova implantação → Tipo: App da Web*; Executar como **Eu**; Acesso **Qualquer pessoa**. Autorize (Planilhas, Gmail e acionadores).
+5. Copie a URL que termina em `/exec`. No app: **Configurações → URL do App da Web** + **Token** → *Testar conexão*. Isso também envia a lista de estudos e **agenda o resumo diário automaticamente**.
 
-A partir daí, cada avaliação pode ir para a planilha central (abas `Avaliacoes`, `Transcricoes`) e os avisos de pesquisa saem por e-mail (aba `Notificacoes`). Cota gratuita do Gmail: ~100 e-mails/dia (contas comuns) ou ~1.500 (Workspace).
+> **Já tinha implantado uma versão anterior?** Cole o novo `Code.gs` e use *Implantar → Gerenciar implantações → (lápis) Editar → Versão: Nova versão → Implantar*. A URL continua a mesma.
+
+Para testar o resumo na hora: no editor do Apps Script, escolha a função `enviarResumos` e clique em *Executar*. Cota gratuita do Gmail: ~100 e-mails/dia (contas comuns) ou ~1.500 (Workspace).
 
 ## Cadastro dos estudos (diretórios de pesquisa)
 
-Aba **Pesquisa** → para cada estudo: título, diretório/linha de pesquisa, coordenador, e-mail, WhatsApp, patologias-alvo (ex.: `AVC`), prefixos CID-10 (ex.: `I6`), faixa etária, sexo e critérios de exclusão (ex.: `marcapasso, demência`).
+Aba **Pesquisa** → para cada estudo: título, diretório/linha de pesquisa, coordenador, **e-mail(s) dos pesquisadores**, WhatsApp, frequência do resumo (diário, semanal ou nenhum), patologias-alvo (ex.: `AVC`), prefixos CID-10 (ex.: `I6`), faixa etária, sexo e critérios de exclusão (ex.: `marcapasso, demência`).
 
 Resultado da pré-triagem enviado ao coordenador:
 - **Potencialmente elegível** – patologia e critérios compatíveis;
@@ -119,12 +147,15 @@ js/speaker.js      alinhamento de vozes: MFCC + pitch, perfis, 2º passe adaptat
 js/patologias.js   repositório de patologias, roteiros de anamnese específica, perfil agregado
 js/asr-worker.js   Whisper (Transformers.js) em Web Worker – WebGPU ou CPU
 js/nlp.js          NLP clínico pt-BR por regras + guardrails (negação, perguntas, faixas, evidências)
-js/research.js     pré-triagem de elegibilidade e mensagens aos coordenadores
+js/research.js     pré-triagem de elegibilidade e avisos aos pesquisadores
+js/fila.js         fila de envio offline (nada se perde sem internet)
+js/qualidade.js    completude da captação, histórico e evolução por paciente
 js/export.js       .xlsx/.csv, base pseudonimizada, dicionário
 js/db.js           IndexedDB (offline) + auditoria + backup
 js/sync.js         envio ao Google Apps Script
-apps-script/Code.gs  backend gratuito (planilha + e-mail)
-tests/             testes (node --test) – NLP, guardrails, pesquisa, patologias, separação de vozes e sala barulhenta simulada
+apps-script/Code.gs  backend gratuito: planilha, e-mail com resposta do pesquisador, resumo diário
+tests/             testes (node --test) – NLP, guardrails, pesquisa, patologias, separação de vozes, sala
+                   barulhenta simulada, fila offline, completude/evolução e Apps Script com Google simulado
 ```
 
 Testes: `npm test` (Node 20+). Dicionário: `node scripts/gerar-dicionario.mjs`.
@@ -143,6 +174,6 @@ Testes: `npm test` (Node 20+). Dicionário: `node scripts/gerar-dicionario.mjs`.
 - Ampliar dicionários com termos reais do serviço e medir a taxa de correção por campo.
 - Exportação FHIR (`Observation`, `Condition`) e modelo OMOP para Big Data multicêntrico.
 - Diarização mais robusta (ex.: modelos de embeddings de locutor em ONNX) mantendo processamento local.
-- Painel de recrutamento por estudo.
+- Resumo semanal para a coordenação do serviço (avaliações por patologia, completude média, recrutamento).
 
 Licença MIT.

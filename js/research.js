@@ -121,6 +121,68 @@ export function montarMensagem(resultado, av, cfg = {}) {
   return { assunto, corpo: linhas.join('\n') };
 }
 
+/** Lista de e-mails válidos de um estudo (aceita vários, separados por vírgula ou ponto e vírgula). */
+export function emailsDoEstudo(estudo) {
+  return String(estudo?.email || '').split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+}
+
+/** Rótulos das respostas que o pesquisador pode dar pelo e-mail. */
+export const RESPOSTAS = {
+  abordar: 'Vou abordar o paciente',
+  incluido: 'Incluído no estudo',
+  nao_incluido: 'Não incluído',
+};
+
+/**
+ * Pacote estruturado enviado ao Apps Script, que monta o e-mail HTML com os botões
+ * de resposta e registra o aviso na planilha (base do resumo diário "chegou ou não").
+ */
+export function montarNotificacao(resultado, av, cfg = {}, id) {
+  const e = resultado.estudo;
+  const { assunto, corpo } = montarMensagem(resultado, av, cfg);
+  const paciente = cfg.identificacaoNotificacao === 'iniciais' ? iniciais(av.paciente_nome) : av.paciente_nome || 'Nome não informado';
+  return {
+    id,
+    para: emailsDoEstudo(e).join(','),
+    assunto,
+    corpo,
+    instituicao: cfg.instituicao || 'Serviço de Fisioterapia',
+    estudo_id: e.id,
+    estudo: e.titulo,
+    diretorio: e.diretorio || '',
+    coordenador: e.coordenador || '',
+    status: STATUS[resultado.status],
+    status_codigo: resultado.status,
+    motivos: resultado.motivos,
+    avaliacao_id: av.id,
+    data_avaliacao: av.criado_em,
+    paciente,
+    prontuario: av.prontuario || '',
+    idade: av.idade ?? '',
+    sexo: av.sexo || '',
+    patologia: av.diagnostico_principal || '',
+    cid: av.cid10 || '',
+    setor: [av.setor, av.leito].filter(Boolean).join(' / '),
+    fisioterapeuta: [av.fisioterapeuta, av.crefito ? `CREFITO ${av.crefito}` : ''].filter(Boolean).join(' – '),
+  };
+}
+
+/** Estudos no formato da aba "Estudos" da planilha (usada no resumo diário). */
+export function estudosParaPlanilha(estudos) {
+  return (estudos || []).map((e) => ({
+    id: e.id,
+    titulo: e.titulo,
+    diretorio: e.diretorio || '',
+    coordenador: e.coordenador || '',
+    email: emailsDoEstudo(e).join(','),
+    ativo: e.ativo !== false ? 'sim' : 'não',
+    resumo: e.resumo || 'diario',
+    patologias: e.patologias || '',
+    cids: e.cids || '',
+    idade: `${e.idadeMin || ''}-${e.idadeMax || ''}`,
+  }));
+}
+
 export function linkWhatsApp(numero, texto) {
   const d = String(numero || '').replace(/\D/g, '');
   if (!d) return '';
@@ -129,6 +191,7 @@ export function linkWhatsApp(numero, texto) {
 }
 
 export function linkEmail(email, assunto, corpo) {
-  if (!email) return '';
-  return `mailto:${String(email).trim().replace(/[^\w.@+,-]/g, "")}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
+  const lista = emailsDoEstudo({ email });
+  if (!lista.length) return '';
+  return `mailto:${lista.join(',')}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
 }

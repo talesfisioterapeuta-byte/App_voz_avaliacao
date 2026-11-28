@@ -1,6 +1,7 @@
 // Exportação: planilha identificada (.xlsx/.csv) e base pseudonimizada para Big Data.
 import { CAMPOS, META, APP_VERSAO, faixaEtaria } from './schema.js';
 import { NLP_VERSAO, FALANTES } from './nlp.js';
+import { chavePaciente, historico } from './qualidade.js';
 
 /** Converte o registro salvo em uma linha plana (chave -> valor). */
 export function achatar(r) {
@@ -92,13 +93,20 @@ async function sha256(txt) {
 /** Base pseudonimizada (LGPD art. 13): sem nome, prontuário, data de nascimento, leito, avaliador e textos livres. */
 export async function linhasPseudonimizadas(registros, salt) {
   const out = [];
+  // posição de cada avaliação na linha do tempo do paciente (estudos longitudinais)
+  const ordem = {};
+  for (const ch of new Set(registros.map((r) => chavePaciente(r.valores)).filter(Boolean))) {
+    for (const h of historico(registros, ch)) ordem[h.registro.id] = h;
+  }
   for (const r of registros) {
     const v = r.valores || {};
-    const chave = String(v.prontuario || v.paciente_nome || r.id).toLowerCase().replace(/\s+/g, '');
+    const chave = chavePaciente(v) || 'av:' + r.id;
     const o = {
       id_paciente_pseudo: (await sha256(salt + '|' + chave)).slice(0, 16),
       id_avaliacao_pseudo: (await sha256(salt + '|av|' + r.id)).slice(0, 16),
       ano_mes_avaliacao: String(r.criado_em || '').slice(0, 7),
+      numero_avaliacao_paciente: ordem[r.id]?.numero ?? 1,
+      dias_desde_primeira_avaliacao: ordem[r.id]?.dias ?? 0,
       faixa_etaria: faixaEtaria(v.idade),
     };
     for (const c of CAMPOS) {

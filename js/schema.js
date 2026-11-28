@@ -2,7 +2,7 @@
 // É usado pelo formulário, pela extração (NLP), pela planilha e pelo dicionário de dados.
 // pii: true  -> dado identificável; removido na exportação pseudonimizada (Big Data).
 
-export const APP_VERSAO = '1.1.0';
+export const APP_VERSAO = '1.2.0';
 
 export const SECOES = [
   'Identificação',
@@ -15,6 +15,7 @@ export const SECOES = [
 
 export const CAMPOS = [
   // Identificação
+  { key: 'tipo_avaliacao', label: 'Tipo de avaliação', secao: 'Identificação', tipo: 'select', opcoes: ['Avaliação inicial', 'Reavaliação', 'Alta'] },
   { key: 'paciente_nome', label: 'Nome do paciente', secao: 'Identificação', tipo: 'text', obrigatorio: true, pii: true },
   { key: 'prontuario', label: 'Nº do prontuário / registro', secao: 'Identificação', tipo: 'text', obrigatorio: true, pii: true },
   { key: 'data_nascimento', label: 'Data de nascimento', secao: 'Identificação', tipo: 'text', pii: true, dica: 'dd/mm/aaaa' },

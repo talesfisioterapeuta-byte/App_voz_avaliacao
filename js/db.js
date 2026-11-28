@@ -1,8 +1,8 @@
 // Banco de dados local (IndexedDB) – funciona offline no celular.
 // Para consolidar os dados de toda a equipe, use a sincronização com Google Planilhas
 // (apps-script/Code.gs) ou exporte a planilha .xlsx/.csv.
-const NOME = 'fisiovoz', VERSAO = 2;
-const STORES = ['avaliacoes', 'estudos', 'notificacoes', 'config', 'perfis_voz', 'auditoria', 'patologias'];
+const NOME = 'fisiovoz', VERSAO = 3;
+const STORES = ['avaliacoes', 'estudos', 'notificacoes', 'config', 'perfis_voz', 'auditoria', 'patologias', 'fila', 'rascunhos'];
 let _db;
 
 function abrir() {
@@ -60,7 +60,8 @@ export const CONFIG_PADRAO = {
   notificarInelegiveis: true,
   appsScriptUrl: '',
   appsScriptToken: '',
-  enviarAutomatico: false,
+  enviarAutomatico: true,
+  notificarAutomatico: true,
   saltPseudonimo: '',
 };
 

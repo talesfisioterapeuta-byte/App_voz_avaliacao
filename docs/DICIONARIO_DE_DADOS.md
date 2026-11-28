@@ -22,6 +22,7 @@ Gerado automaticamente a partir de `js/schema.js`. A coluna **Pseudonimizada** i
 | `alertas_guardrail` | Alertas de guardrail | Metadados | text |  | mantida |
 | `modelo_asr` | Modelo de transcrição | Metadados | text |  | mantida |
 | `versao_app` | Versão do app / NLP | Metadados | text |  | mantida |
+| `tipo_avaliacao` | Tipo de avaliação | Identificação | select |  | mantida |
 | `paciente_nome` | Nome do paciente | Identificação | text |  | removida |
 | `prontuario` | Nº do prontuário / registro | Identificação | text |  | removida |
 | `data_nascimento` | Data de nascimento | Identificação | text |  | removida |
