@@ -1,6 +1,8 @@
 # FisioVoz – Prontuário fisioterapêutico por voz
 
-Aplicativo (PWA) para o celular que grava a avaliação fisioterapêutica, **separa a voz do fisioterapeuta e do paciente das vozes do ambiente**, transcreve tudo **no próprio aparelho**, preenche automaticamente a ficha de avaliação com **NLP com guardrails**, guarda num **banco de dados em saúde** (planilha) e **avisa os coordenadores de pesquisa** quando chega um paciente que pode entrar no estudo deles.
+Aplicativo (PWA) para o celular que grava a avaliação fisioterapêutica, **remove o ruído da sala e separa a voz do fisioterapeuta e do paciente das demais vozes do ambiente**, transcreve tudo **no próprio aparelho**, preenche automaticamente a ficha de avaliação com **NLP com guardrails**, guarda num **banco de dados em saúde** (planilha) e **avisa os coordenadores de pesquisa** quando chega um paciente que pode entrar no estudo deles.
+
+Funciona também como **repositório de patologias**: cada patologia tem um roteiro de anamnese específico, que se soma à anamnese comum feita com todos os pacientes, e reúne o perfil clínico dos pacientes avaliados.
 
 **Custo zero:** sem APIs pagas, sem créditos, sem servidor próprio. Hospedagem no GitHub Pages, transcrição com Whisper (código aberto) rodando no navegador, backend opcional em Google Apps Script.
 
@@ -18,13 +20,37 @@ Aplicativo (PWA) para o celular que grava a avaliação fisioterapêutica, **sep
 ```
 
 1. **Consentimento** – registra o consentimento para gravação e, separadamente, o aceite de contato por pesquisadores.
-2. **Alinhamento de vozes** (antes da sessão) – 4 s de silêncio (ruído do ambiente), 10 s da voz do fisioterapeuta (pode ser salva para as próximas avaliações) e 10 s do paciente. O app mostra a qualidade da separação.
-3. **Gravação** – botão grande, cronômetro, medidor de nível, pausa; tela permanece ligada. Também aceita um arquivo de áudio.
-4. **Processamento** – separa as vozes, transcreve com Whisper e extrai os dados. Falas de terceiros (outros pacientes, equipe, TV) ficam marcadas como *ambiente* e não entram no prontuário.
-5. **Revisão** – formulário preenchido com selo de confiança e o **trecho de origem** de cada campo; aba de transcrição para corrigir falante/texto e reaplicar a extração. Salvar exige confirmação.
+2. **Alinhamento de vozes em ordem fixa** (antes da sessão; cada etapa só libera depois da anterior):
+   **1º ruído da sala** (5 s sem ninguém falar, com o barulho normal) → **2º fisioterapeuta** (10 s; pode ser salvo) → **3º paciente** (10 s) → 4º acompanhante (opcional). O app mostra quanto cada voz se destaca do ruído (dB) e a qualidade da separação.
+3. **Gravação** – botão grande, cronômetro, medidor de nível, pausa e tela sempre ligada, com o **roteiro de anamnese** (comum + específico da patologia) na tela como checklist. Também aceita um arquivo de áudio.
+4. **Processamento para sala barulhenta**, veja abaixo.
+5. **Revisão** – formulário preenchido com selo de confiança e o **trecho de origem** de cada campo, a patologia do repositório (sugerida pelo diagnóstico) e a anamnese específica. Na aba de transcrição dá para corrigir falante/texto e reaplicar a extração. Salvar exige confirmação.
 6. **Pesquisa integrada** – compara o paciente com os estudos cadastrados (patologia/CID, idade, sexo, critérios de exclusão) e envia ao coordenador: **nome do paciente, patologia, fisioterapeuta avaliador, setor/leito e se entra ou não no estudo** (por e-mail automático, WhatsApp ou e-mail manual).
 
 Use **“Testar com exemplo”** na tela inicial para ver o fluxo completo sem microfone.
+
+## Sala barulhenta: só a voz do fisioterapeuta e do paciente
+
+```
+gravação ─► [1] remove o ruído da sala ─► [2] identifica quem fala ─► [3] filtro de vozes ─► Whisper ─► NLP
+            subtração espectral com o      a cada 0,5 s (MFCC+pitch),   monta um áudio só com
+            perfil do 1º teste + faixa      2º passe ajusta os perfis    fisio + paciente; demais
+            de voz 80–7000 Hz               à acústica real da sala      vozes nunca são transcritas
+```
+
+1. **Remoção do ruído:** o barulho constante gravado no 1º teste (ar-condicionado, monitores, burburinho de fundo) é subtraído, faixa a faixa de frequência, da gravação e das amostras de voz. Frequências fora da voz humana são cortadas. Num teste simulado, a voz passou de 3 dB para 18 dB acima do ruído, e sem a remoção a calibração nem detectava as vozes.
+2. **Quem fala:** cada janela de 1 s é comparada às vozes calibradas. Um 2º passe recalcula as vozes com os trechos da própria sessão em que o app teve certeza, adaptando-se à sala.
+3. **Filtro de vozes:** só os trechos do fisioterapeuta/paciente (com 0,3 s de margem) vão para a transcrição. Vozes estranhas à sessão, como outro paciente, a equipe ou a TV, **não chegam ao transcritor**. Isso também deixa o processamento mais rápido. Se algo importante ficar de fora, há o botão *Reprocessar sem filtro de vozes*.
+
+Dicas: celular a 30–50 cm entre os dois, sempre na mesma posição da calibração; se a sala mudar muito (ex.: ligaram um aparelho), regrave o 1º teste. As duas proteções podem ser desligadas em Configurações.
+
+## Repositório de patologias e anamnese
+
+- **Anamnese comum** (todo paciente): queixa principal, HDA, comorbidades referidas/negadas, medicamentos, cirurgias prévias, alergias, hábitos, atividade física, ocupação, moradia (com quem mora, escadas), funcionalidade prévia, dor, quedas e sinais vitais.
+- **Anamnese específica**: 19 patologias já cadastradas (AVC, Parkinson, lesão medular, TCE, DPOC, pneumonia, COVID, asma, IC, pós-operatório cardíaco, IAM, fratura de fêmur, artroplastia, lombalgia, gonartrose, LCA, manguito rotador, fibromialgia e neoplasia), cada uma com o seu roteiro. Ex.: AVC → lado acometido, isquêmico/hemorrágico, data do ictus, fala, deglutição, espasticidade, AVC prévio.
+- A equipe **cria patologias e edita os roteiros** no app: para cada pergunta, informa as palavras-chave e, se quiser, opções padronizadas (ex.: `direito, esquerdo, bilateral` ou `sim, não`). O app procura a pergunta do fisioterapeuta e usa a resposta do paciente. Se não houver pergunta, usa a frase em que as palavras aparecem.
+- **Página de cada patologia**: roteiro com a taxa de resposta, perfil agregado dos pacientes (idade, sexo, comorbidades, sintomas, medicamentos, EVA, marcha), lista de pacientes, estudos de pesquisa vinculados e planilha própria (.xlsx).
+- A tela *Patologias* também mostra o **perfil da anamnese comum de todo o serviço**.
 
 ## O que é extraído automaticamente
 
@@ -38,9 +64,10 @@ Lista completa: [`docs/DICIONARIO_DE_DADOS.md`](docs/DICIONARIO_DE_DADOS.md). Re
 
 | Saída | Conteúdo | Uso |
 |---|---|---|
-| **Planilha completa (.xlsx)** | Abas *Avaliações*, *Transcrições*, *Notificações*, *Dicionário* | Equipe assistencial |
+| **Planilha completa (.xlsx)** | Abas *Avaliações*, *Anamnese específica* (formato longo: uma linha por pergunta), *Transcrições*, *Notificações*, *Dicionário* | Equipe assistencial |
+| **Planilha por patologia (.xlsx)** | Pacientes da patologia, com uma coluna por pergunta do roteiro | Repositório / pesquisa |
 | **CSV identificado** | Uma linha por avaliação (abre no Excel em pt-BR) | Equipe assistencial |
-| **Base pseudonimizada (.csv)** | Sem nome, prontuário, nascimento, leito, avaliador e textos livres; paciente identificado por código SHA-256 com chave secreta do serviço; idade em faixa etária | Pesquisa / Big Data |
+| **Base pseudonimizada (.csv)** | Sem nome, prontuário, nascimento, leito, avaliador e textos livres; paciente identificado por código SHA-256 com chave secreta do serviço; idade em faixa etária; patologia, área e as respostas padronizadas do roteiro específico | Pesquisa / Big Data |
 | **Google Planilhas (opcional)** | Planilha central única com as avaliações de toda a equipe | Consolidação |
 | **Backup .json** | Tudo, para trocar de aparelho | Segurança |
 
@@ -84,7 +111,9 @@ Resultado da pré-triagem enviado ao coordenador:
 index.html / css / sw.js (PWA offline)
 js/app.js          interface e fluxo
 js/audio.js        microfone (cancelamento de eco e supressão de ruído) → PCM 16 kHz
-js/speaker.js      alinhamento de vozes: MFCC + pitch, perfis, rótulo fisio/paciente/ambiente
+js/denoise.js      remoção do ruído da sala (perfil do 1º teste) e filtro de vozes antes da transcrição
+js/speaker.js      alinhamento de vozes: MFCC + pitch, perfis, 2º passe adaptativo, rótulo fisio/paciente/ambiente
+js/patologias.js   repositório de patologias, roteiros de anamnese específica, perfil agregado
 js/asr-worker.js   Whisper (Transformers.js) em Web Worker – WebGPU ou CPU
 js/nlp.js          NLP clínico pt-BR por regras + guardrails (negação, perguntas, faixas, evidências)
 js/research.js     pré-triagem de elegibilidade e mensagens aos coordenadores
@@ -92,7 +121,7 @@ js/export.js       .xlsx/.csv, base pseudonimizada, dicionário
 js/db.js           IndexedDB (offline) + auditoria + backup
 js/sync.js         envio ao Google Apps Script
 apps-script/Code.gs  backend gratuito (planilha + e-mail)
-tests/             testes (node --test) – NLP, guardrails, pesquisa e separação de vozes
+tests/             testes (node --test) – NLP, guardrails, pesquisa, patologias, separação de vozes e sala barulhenta simulada
 ```
 
 Testes: `npm test` (Node 20+). Dicionário: `node scripts/gerar-dicionario.mjs`.

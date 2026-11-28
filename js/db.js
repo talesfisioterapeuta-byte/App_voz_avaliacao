@@ -1,8 +1,8 @@
 // Banco de dados local (IndexedDB) – funciona offline no celular.
 // Para consolidar os dados de toda a equipe, use a sincronização com Google Planilhas
 // (apps-script/Code.gs) ou exporte a planilha .xlsx/.csv.
-const NOME = 'fisiovoz', VERSAO = 1;
-const STORES = ['avaliacoes', 'estudos', 'notificacoes', 'config', 'perfis_voz', 'auditoria'];
+const NOME = 'fisiovoz', VERSAO = 2;
+const STORES = ['avaliacoes', 'estudos', 'notificacoes', 'config', 'perfis_voz', 'auditoria', 'patologias'];
 let _db;
 
 function abrir() {
@@ -53,6 +53,8 @@ export const CONFIG_PADRAO = {
   modelo: 'Xenova/whisper-base',
   dispositivo: 'auto',
   rigorVozes: 3,
+  reducaoRuido: true,
+  portaoVozes: true,
   guardarAudio: false,
   identificacaoNotificacao: 'completa',
   notificarInelegiveis: true,

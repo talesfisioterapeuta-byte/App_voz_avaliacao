@@ -2,12 +2,12 @@
 // É usado pelo formulário, pela extração (NLP), pela planilha e pelo dicionário de dados.
 // pii: true  -> dado identificável; removido na exportação pseudonimizada (Big Data).
 
-export const APP_VERSAO = '1.0.0';
+export const APP_VERSAO = '1.1.0';
 
 export const SECOES = [
   'Identificação',
   'Diagnóstico e antecedentes',
-  'Anamnese',
+  'Anamnese comum',
   'Sinais vitais e antropometria',
   'Avaliação funcional',
   'Plano fisioterapêutico',
@@ -33,14 +33,20 @@ export const CAMPOS = [
   { key: 'medicamentos', label: 'Medicamentos em uso', secao: 'Diagnóstico e antecedentes', tipo: 'text' },
 
   // Anamnese
-  { key: 'queixa_principal', label: 'Queixa principal', secao: 'Anamnese', tipo: 'textarea' },
-  { key: 'tempo_evolucao', label: 'Tempo de evolução', secao: 'Anamnese', tipo: 'text' },
-  { key: 'hda', label: 'Relato do paciente (HDA)', secao: 'Anamnese', tipo: 'textarea' },
-  { key: 'sintomas', label: 'Sintomas referidos', secao: 'Anamnese', tipo: 'text' },
-  { key: 'sintomas_negados', label: 'Sintomas negados', secao: 'Anamnese', tipo: 'text' },
-  { key: 'dor_eva', label: 'Dor – EVA (0 a 10)', secao: 'Anamnese', tipo: 'number', min: 0, max: 10 },
-  { key: 'dor_local', label: 'Localização da dor', secao: 'Anamnese', tipo: 'text' },
-  { key: 'quedas', label: 'Quedas', secao: 'Anamnese', tipo: 'text' },
+  { key: 'queixa_principal', label: 'Queixa principal', secao: 'Anamnese comum', tipo: 'textarea' },
+  { key: 'tempo_evolucao', label: 'Tempo de evolução', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'hda', label: 'Relato do paciente (HDA)', secao: 'Anamnese comum', tipo: 'textarea' },
+  { key: 'sintomas', label: 'Sintomas referidos', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'sintomas_negados', label: 'Sintomas negados', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'dor_eva', label: 'Dor – EVA (0 a 10)', secao: 'Anamnese comum', tipo: 'number', min: 0, max: 10 },
+  { key: 'dor_local', label: 'Localização da dor', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'quedas', label: 'Quedas', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'cirurgias_previas', label: 'Cirurgias prévias', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'alergias', label: 'Alergias', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'atividade_fisica', label: 'Atividade física / hábitos', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'ocupacao', label: 'Ocupação', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'moradia', label: 'Moradia (com quem mora, escadas)', secao: 'Anamnese comum', tipo: 'text' },
+  { key: 'funcionalidade_previa', label: 'Funcionalidade prévia', secao: 'Anamnese comum', tipo: 'text' },
 
   // Sinais vitais
   { key: 'pa_sistolica', label: 'PA sistólica (mmHg)', secao: 'Sinais vitais e antropometria', tipo: 'number', min: 50, max: 260 },
@@ -85,6 +91,10 @@ export const META = [
   { key: 'segmentos_total', label: 'Segmentos transcritos' },
   { key: 'segmentos_excluidos', label: 'Segmentos excluídos (ambiente/ruído)' },
   { key: 'separacao_vozes', label: 'Qualidade da separação de vozes' },
+  { key: 'filtro_vozes', label: 'Filtro de vozes (áudio enviado à transcrição)' },
+  { key: 'patologia_repositorio', label: 'Patologia (repositório)' },
+  { key: 'area', label: 'Área' },
+  { key: 'anamnese_especifica', label: 'Anamnese específica da patologia' },
   { key: 'campos_auto', label: 'Campos preenchidos automaticamente' },
   { key: 'campos_editados', label: 'Campos corrigidos pelo fisioterapeuta' },
   { key: 'alertas_guardrail', label: 'Alertas de guardrail' },

@@ -1,9 +1,9 @@
 // Service worker: permite abrir o app sem internet (o modelo Whisper é cacheado pela própria biblioteca).
-const CACHE = 'fisiovoz-v1.0.0';
+const CACHE = 'fisiovoz-v1.1.0';
 const ARQUIVOS = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css', 'icons/icon.svg',
   'js/app.js', 'js/schema.js', 'js/db.js', 'js/audio.js', 'js/speaker.js', 'js/nlp.js',
-  'js/research.js', 'js/export.js', 'js/sync.js', 'js/exemplo.js', 'js/asr-worker.js',
+  'js/research.js', 'js/denoise.js', 'js/patologias.js', 'js/export.js', 'js/sync.js', 'js/exemplo.js', 'js/asr-worker.js',
 ];
 
 self.addEventListener('install', (e) => {

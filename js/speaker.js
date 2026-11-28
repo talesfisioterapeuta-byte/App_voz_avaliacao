@@ -48,7 +48,7 @@ function tabelas() {
   return TAB;
 }
 
-function fft(re, im) {
+export function fft(re, im) {
   const { rev, cos, sin } = tabelas();
   for (let i = 0; i < N; i++) {
     const j = rev[i];
@@ -207,22 +207,42 @@ export function qualidadeSeparacao(modelo) {
   return { indice, rotulo: indice >= 1.5 ? 'boa' : indice >= 1 ? 'moderada' : 'baixa' };
 }
 
-/** Atribui cada janela da gravação a um falante (ou "ambiente"). rigor: k desvios aceitos (2=rígido, 4=tolerante). */
-export function atribuirJanelas(jans, modelo, rigor = 3) {
-  const D = 25;
-  const z = (v) => { const o = new Float64Array(D); for (let i = 0; i < D; i++) o[i] = ((v[i] - modelo.media[i]) / modelo.dp[i]) * PESOS[i]; return o; };
-  const rot = jans.map((j) => {
-    if (!j.vec) return { ...j, falante: 'silencio' };
+function classificar(jans, modelo, rigor, z) {
+  return jans.map((j) => {
+    if (!j.vec) return { t0: j.t0, t1: j.t1, falante: 'silencio' };
     const v = z(j.vec);
-    let melhor = null, dm = Infinity, aceito = false;
+    let melhor = null, dm = Infinity;
     for (const [nome, p] of Object.entries(modelo.perfis)) {
       const d = dist(v, p.centro);
-      const lim = p.dMedia + rigor * Math.max(p.dDp, 0.15 * p.dMedia);
       if (d < dm) { dm = d; melhor = nome; }
-      if (d <= lim) aceito = true;
     }
-    return { t0: j.t0, t1: j.t1, falante: aceito ? melhor : 'ambiente', d: dm };
+    const p = modelo.perfis[melhor];
+    const lim = p.dMedia + rigor * Math.max(p.dDp, 0.15 * p.dMedia);
+    return { t0: j.t0, t1: j.t1, falante: dm <= lim ? melhor : 'ambiente', d: dm, zv: v };
   });
+}
+
+/**
+ * Atribui cada janela da gravação a um falante (ou "ambiente").
+ * rigor: k desvios aceitos (2=rígido, 4=tolerante).
+ * adaptar: 2º passe – recalcula o centro de cada voz com as janelas da própria sessão em que o
+ * app teve alta certeza, ajustando os perfis da calibração à acústica real da sala.
+ */
+export function atribuirJanelas(jans, modelo, rigor = 3, { adaptar = true } = {}) {
+  const D = 25;
+  const z = (v) => { const o = new Float64Array(D); for (let i = 0; i < D; i++) o[i] = ((v[i] - modelo.media[i]) / modelo.dp[i]) * PESOS[i]; return o; };
+  let rot = classificar(jans, modelo, rigor, z);
+  if (adaptar) {
+    const perfis = {};
+    for (const [nome, p] of Object.entries(modelo.perfis)) {
+      const conf = rot.filter((r) => r.falante === nome && r.d <= p.dMedia).map((r) => r.zv);
+      if (conf.length < 6) { perfis[nome] = p; continue; }
+      const c = p.centro.map((x, i) => 0.6 * x + 0.4 * (conf.reduce((s, v) => s + v[i], 0) / conf.length));
+      perfis[nome] = { ...p, centro: c };
+    }
+    rot = classificar(jans, { ...modelo, perfis }, rigor, z);
+  }
+  rot = rot.map(({ zv, ...r }) => r);
   // suavização (maioria em vizinhança de 3 janelas com fala)
   return rot.map((r, i) => {
     if (r.falante === 'silencio') return r;
@@ -235,7 +255,7 @@ export function atribuirJanelas(jans, modelo, rigor = 3) {
 }
 
 /** Rotula os trechos transcritos (timestamps do Whisper) pelo voto das janelas sobrepostas. */
-export function rotularSegmentos(chunks, jRot) {
+export function rotularSegmentos(chunks, jRot, { portao = false } = {}) {
   return chunks.map((c) => {
     const inicio = c.inicio ?? 0;
     const fim = c.fim ?? inicio + 5;
@@ -248,7 +268,9 @@ export function rotularSegmentos(chunks, jRot) {
       votos[j.falante] = (votos[j.falante] || 0) + sob;
     }
     const ord = Object.entries(votos).sort((a, b) => b[1] - a[1]);
-    return { inicio, fim, texto, falante: ord.length ? ord[0][0] : 'nao_identificado', votos };
+    // Com o portão de vozes ligado, texto sem voz da sessão por baixo é descartado (ruído/alucinação).
+    if (!ord.length) return { inicio, fim, texto, falante: portao ? 'ambiente' : 'nao_identificado', votos };
+    return { inicio, fim, texto, falante: ord[0][0], votos };
   });
 }
 

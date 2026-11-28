@@ -14,7 +14,7 @@
 // Este módulo é puro (sem DOM) e roda no navegador e no Node (testes).
 // =============================================================================
 
-export const NLP_VERSAO = '1.0.0';
+export const NLP_VERSAO = '1.1.0';
 
 export const FALANTES = {
   fisio: 'Fisioterapeuta',
@@ -170,12 +170,12 @@ export function statusLocal(textoN, idx) {
   return 'afirmado';
 }
 
-function ehPergunta(s) {
+export function ehPergunta(s) {
   // Pergunta nunca vira afirmação: precisa de resposta do paciente/acompanhante.
   if (/\?\s*$/.test(s.orig)) return true;
   return s.falante === 'fisio' && /^(e )?(o senhor|a senhora|voce|vc|tu)\b/.test(s.n);
 }
-function proximaResposta(segs, k) {
+export function proximaResposta(segs, k) {
   for (let j = k + 1; j < segs.length && j <= k + 3; j++) {
     const s = segs[j];
     if (!s.incluido) continue;
@@ -188,7 +188,7 @@ function anterior(segs, k) {
   for (let j = k - 1; j >= 0 && j >= k - 3; j--) if (segs[j].incluido) return segs[j];
   return null;
 }
-function polaridade(n) {
+export function polaridade(n) {
   if (/^(nao|nunca|nenhum|nenhuma|nada|negativo|nem|jamais)\b/.test(n)) return 'neg';
   if (/^(sim|tenho|tem|uso|tomo|isso|ja|positivo|claro|aham|uhum|exato|com certeza|faco|tive|sou|fumo|bebo|tomo)\b/.test(n)) return 'pos';
   return null;
@@ -409,6 +409,76 @@ function capturarNome(orig, desde) {
 
 const MESES = { janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
 
+
+// ----------------------------------------------------------------------------- motor genérico de itens de anamnese
+// Usado pela anamnese comum e pelo roteiro específico de cada patologia do repositório.
+const radical = (t) => norm(t).replace(/[aeo]s?$/, '');
+function acharOpcao(textoN, opcoes) {
+  let melhor = null, pos = Infinity;
+  for (const o of opcoes) {
+    const r = radical(o);
+    if (!r) continue;
+    const m = new RegExp(`\\b${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).exec(textoN);
+    if (m && m.index < pos) { pos = m.index; melhor = o; }
+  }
+  return melhor;
+}
+function frases(orig) { return orig.split(/(?<=[.!?;])\s+/).filter(Boolean); }
+
+/**
+ * Responde a um item de anamnese a partir da conversa.
+ * item: { re: RegExp (texto normalizado), opcoes?: string[], simNao?: bool, somenteInformante?: bool, negado?: string }
+ * 1º procura pergunta do fisioterapeuta + resposta do paciente; 2º procura afirmação direta.
+ */
+export function extrairItem(segsPrep, item) {
+  const incl = segsPrep.filter((s) => s.incluido);
+  const re = new RegExp(item.re.source);
+  const opcoes = item.opcoes || [];
+  const simNao = item.simNao || (opcoes.length === 2 && opcoes.map(norm).join('|') === 'sim|nao');
+  const resolver = (textoN, textoOrig, negado) => {
+    if (simNao) return negado ? 'Não' : 'Sim';
+    if (negado) return item.negado || 'Não';
+    if (opcoes.length) return acharOpcao(textoN, opcoes);
+    return textoOrig.length > 300 ? textoOrig.slice(0, 300) + '…' : textoOrig;
+  };
+  // 1) pergunta + resposta
+  for (const s of incl) {
+    if (!ehPergunta(s) || !re.test(s.n)) continue;
+    const resp = [];
+    for (let j = s.i + 1; j < segsPrep.length && resp.length < 2; j++) {
+      const r = segsPrep[j];
+      if (!r.incluido) continue;
+      if (r.falante === 'fisio') break;
+      resp.push(r);
+    }
+    if (!resp.length) continue;
+    const n = resp.map((r) => r.n).join(' ');
+    const o = resp.map((r) => r.orig).join(' ');
+    const p = polaridade(resp[0].n);
+    const curta = n.split(' ').length <= 4;
+    let valor = resolver(n, o, p === 'neg' && (simNao || curta));
+    if (valor == null && simNao && p) valor = p === 'pos' ? 'Sim' : 'Não';
+    if (valor == null) continue;
+    return { valor, confianca: 'media', evidencias: [s, ...resp].map(evid) };
+  }
+  // 2) afirmação direta
+  for (const s of incl) {
+    if (ehPergunta(s)) continue;
+    if (item.somenteInformante && s.falante === 'fisio') continue;
+    for (const f of frases(s.orig)) {
+      const fn = numerosPorExtenso(norm(f));
+      const m = re.exec(fn);
+      if (!m) continue;
+      const st = statusLocal(fn, m.index);
+      if (st === 'suspeita') continue;
+      const valor = resolver(fn, f, st === 'negado');
+      if (valor == null) continue;
+      return { valor, confianca: opcoes.length || simNao ? 'media' : 'baixa', evidencias: [evid(s)] };
+    }
+  }
+  return null;
+}
+
 // ----------------------------------------------------------------------------- EXTRAÇÃO PRINCIPAL
 /**
  * @param {Array<{falante:string, texto:string, inicio?:number, fim?:number}>} segmentos
@@ -611,6 +681,30 @@ export function extrair(segmentos, opcoes = {}) {
     if (relato.length) {
       const txt = relato.map((s) => s.orig).join(' ');
       C.texto('hda', txt.length > 1200 ? txt.slice(0, 1200) + '…' : txt, 'baixa', relato.slice(0, 4));
+    }
+  }
+
+
+  // ---------------- Anamnese comum: hábitos, ocupação, moradia, cirurgias, alergias, funcionalidade prévia
+  {
+    const ITENS = {
+      ocupacao: { re: /\b(?:profissao|ocupacao|trabalh(?:o|ava|a) (?:como|de|na|no|em|com)|aposentad[oa]|do lar|desempregad[oa]|afastad[oa] do trabalho)\b/, somenteInformante: false },
+      moradia: { re: /\b(?:moro|mora (?:com|sozinh|em|numa|num)|resido|reside|escadas?|degraus|sobrado|casa terrea|apartamento|elevador)\b/ },
+      atividade_fisica: { re: /\b(?:atividade fisica|academia|sedentari[oa]|pratic(?:o|a|ava) (?:esporte|exercicio|atividade|caminhada|natacao|musculacao)|fa(?:co|z|zia) (?:caminhada|exercicio|academia|hidroginastica|pilates)|caminho todos|caminho diariamente)\b/, somenteInformante: false, negado: 'Não pratica' },
+      cirurgias_previas: { re: /\b(?:operei|operou|operad[oa]|cirurgias?(?! cardiaca de hoje))\b/, negado: 'Nega cirurgias prévias' },
+      alergias: { re: /\balergi\w*\b/, negado: 'Nega alergias' },
+      funcionalidade_previa: { re: /\b(?:antes (?:do|da|de)\b[^.?!]{0,40}\b(?:andava|caminhava|fazia|trabalhava|conseguia|era)|era independente|independente para|fazia tudo sozinh[oa]|andava sozinh[oa])/ },
+    };
+    for (const [key, item] of Object.entries(ITENS)) {
+      const r = extrairItem(segs, item);
+      if (!r) continue;
+      let valor = r.valor;
+      if (key === 'atividade_fisica' && /sedentari/.test(norm(valor))) valor = 'Sedentário(a)';
+      if (key === 'ocupacao') {
+        const vn = norm(valor);
+        if (/aposentad/.test(vn) && vn.split(' ').length > 6) valor = 'Aposentado(a) – ' + valor;
+      }
+      C.campos[key] = { valor, confianca: r.confianca, evidencias: r.evidencias };
     }
   }
 

@@ -17,7 +17,7 @@ const lista = (s) => String(s || '').split(/[,;\n]/).map((x) => x.trim()).filter
 
 function textoClinico(av) {
   return norm([
-    av.diagnostico_principal, av.cid10, av.diagnosticos_secundarios, av.cids_secundarios,
+    av.patologia_repositorio, av.diagnostico_principal, av.cid10, av.diagnosticos_secundarios, av.cids_secundarios,
     av.comorbidades, av.queixa_principal,
   ].filter(Boolean).join(' ; '));
 }

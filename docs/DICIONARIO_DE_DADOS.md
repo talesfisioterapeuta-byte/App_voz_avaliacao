@@ -13,6 +13,10 @@ Gerado automaticamente a partir de `js/schema.js`. A coluna **Pseudonimizada** i
 | `segmentos_total` | Segmentos transcritos | Metadados | text |  | mantida |
 | `segmentos_excluidos` | Segmentos excluídos (ambiente/ruído) | Metadados | text |  | mantida |
 | `separacao_vozes` | Qualidade da separação de vozes | Metadados | text |  | mantida |
+| `filtro_vozes` | Filtro de vozes (áudio enviado à transcrição) | Metadados | text |  | mantida |
+| `patologia_repositorio` | Patologia (repositório) | Metadados | text |  | mantida |
+| `area` | Área | Metadados | text |  | mantida |
+| `anamnese_especifica` | Anamnese específica da patologia | Metadados | text |  | mantida |
 | `campos_auto` | Campos preenchidos automaticamente | Metadados | text |  | mantida |
 | `campos_editados` | Campos corrigidos pelo fisioterapeuta | Metadados | text |  | mantida |
 | `alertas_guardrail` | Alertas de guardrail | Metadados | text |  | mantida |
@@ -32,14 +36,20 @@ Gerado automaticamente a partir de `js/schema.js`. A coluna **Pseudonimizada** i
 | `comorbidades` | Comorbidades (referidas) | Diagnóstico e antecedentes | text |  | mantida |
 | `comorbidades_negadas` | Comorbidades negadas | Diagnóstico e antecedentes | text |  | mantida |
 | `medicamentos` | Medicamentos em uso | Diagnóstico e antecedentes | text |  | mantida |
-| `queixa_principal` | Queixa principal | Anamnese | textarea |  | removida |
-| `tempo_evolucao` | Tempo de evolução | Anamnese | text |  | mantida |
-| `hda` | Relato do paciente (HDA) | Anamnese | textarea |  | removida |
-| `sintomas` | Sintomas referidos | Anamnese | text |  | mantida |
-| `sintomas_negados` | Sintomas negados | Anamnese | text |  | mantida |
-| `dor_eva` | Dor – EVA (0 a 10) | Anamnese | number | 0–10 | mantida |
-| `dor_local` | Localização da dor | Anamnese | text |  | mantida |
-| `quedas` | Quedas | Anamnese | text |  | mantida |
+| `queixa_principal` | Queixa principal | Anamnese comum | textarea |  | removida |
+| `tempo_evolucao` | Tempo de evolução | Anamnese comum | text |  | mantida |
+| `hda` | Relato do paciente (HDA) | Anamnese comum | textarea |  | removida |
+| `sintomas` | Sintomas referidos | Anamnese comum | text |  | mantida |
+| `sintomas_negados` | Sintomas negados | Anamnese comum | text |  | mantida |
+| `dor_eva` | Dor – EVA (0 a 10) | Anamnese comum | number | 0–10 | mantida |
+| `dor_local` | Localização da dor | Anamnese comum | text |  | mantida |
+| `quedas` | Quedas | Anamnese comum | text |  | mantida |
+| `cirurgias_previas` | Cirurgias prévias | Anamnese comum | text |  | mantida |
+| `alergias` | Alergias | Anamnese comum | text |  | mantida |
+| `atividade_fisica` | Atividade física / hábitos | Anamnese comum | text |  | mantida |
+| `ocupacao` | Ocupação | Anamnese comum | text |  | mantida |
+| `moradia` | Moradia (com quem mora, escadas) | Anamnese comum | text |  | mantida |
+| `funcionalidade_previa` | Funcionalidade prévia | Anamnese comum | text |  | mantida |
 | `pa_sistolica` | PA sistólica (mmHg) | Sinais vitais e antropometria | number | 50–260 | mantida |
 | `pa_diastolica` | PA diastólica (mmHg) | Sinais vitais e antropometria | number | 20–160 | mantida |
 | `fc` | FC (bpm) | Sinais vitais e antropometria | number | 20–250 | mantida |

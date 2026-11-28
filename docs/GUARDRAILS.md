@@ -9,6 +9,10 @@ O objetivo dos guardrails é garantir que **nada entre no prontuário ou no banc
 | G2 | **Alinhamento de vozes** | Antes da sessão gravamos ruído do ambiente + voz do fisioterapeuta + voz do paciente (+ acompanhante). Cada janela de 1 s da gravação é comparada a esses perfis (MFCC + pitch). | `speaker.js` |
 | G3 | **Exclusão de vozes do ambiente** | Janela longe de todos os perfis → falante `ambiente`. O texto desse trecho é **riscado e excluído** da extração. Rigor ajustável (rígido/padrão/tolerante). | `speaker.js` `atribuirJanelas` |
 | G4 | **Índice de separação** | Se as vozes calibradas forem parecidas demais, o app avisa (separação baixa) antes de gravar. | `qualidadeSeparacao` |
+| G2b | **Ordem fixa da calibração** | 1º ruído → 2º fisioterapeuta → 3º paciente → 4º acompanhante; cada etapa só libera após a anterior. Se o ruído for regravado, as vozes da sessão são refeitas. | `app.js` etapa 2 |
+| G2c | **Remoção do ruído da sala** | Subtração espectral com o perfil do 1º teste + corte fora da faixa de voz (80–7000 Hz), aplicada às amostras de voz e à gravação. Mede o quanto cada voz se destaca do ruído (dB) e pede para regravar se estiver baixo. | `denoise.js` |
+| G3b | **Filtro de vozes** | Só os trechos do fisioterapeuta/paciente/acompanhante são enviados ao Whisper. Texto que o transcritor produzir fora desses trechos é marcado como ambiente. | `denoise.js` `compactar`, `speaker.js` `rotularSegmentos` |
+| G3c | **Adaptação à sala** | 2º passe recalcula as vozes com os trechos de alta certeza da própria sessão. | `speaker.js` `atribuirJanelas` |
 | G5 | **Processamento local** | Whisper roda no aparelho; o áudio não sai do celular e, por padrão, nem é guardado. | `asr-worker.js` |
 
 ## 2. Durante a extração – controle do conteúdo
@@ -33,9 +37,11 @@ O objetivo dos guardrails é garantir que **nada entre no prontuário ou no banc
 | G18 | Campos obrigatórios (nome, prontuário, diagnóstico) e faixas numéricas são validados antes de salvar. |
 | G19 | Planilha registra quais campos foram automáticos, quais foram editados e todos os alertas – permite medir a acurácia do NLP ao longo do tempo. |
 | G20 | **Auditoria**: criação, edição, exclusão, exportação e notificações ficam registradas (store `auditoria`). |
+| G22 | Roteiro específico da patologia usa o mesmo motor com negação, pergunta e resposta e exclusão de vozes do ambiente; respostas padronizadas por opções. Patologia sugerida pelo diagnóstico fica marcada como “sugerida” até o fisioterapeuta confirmar. |
 | G21 | Pesquisa: só notifica se o paciente aceitou contato; triagem é rotulada como **pré-triagem** e critérios de exclusão respeitam negação. |
 
 ## Limitações conhecidas (seja transparente com a equipe)
+- A remoção de ruído atua sobre o barulho **constante**. Ruídos súbitos (alarme, porta) e vozes de terceiros são tratados pelo filtro de vozes, não pela subtração.
 - A separação de vozes é uma heurística leve (sem servidor). Ambientes muito ruidosos ou vozes parecidas reduzem a precisão – por isso a revisão por trecho existe.
 - O NLP é baseado em regras e dicionários (`DIAGNOSTICOS`, `COMORBIDADES`, `MEDICAMENTOS` em `js/nlp.js`). Termos fora do dicionário não são reconhecidos – amplie-os conforme o perfil do serviço.
 - Whisper pode errar nomes próprios e números; tudo passa pela revisão.

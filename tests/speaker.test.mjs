@@ -1,37 +1,9 @@
 // Teste da separação de vozes com "vozes" sintéticas (fonte glotal + formantes).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analisarQuadros, nivelRuido, limiarDeFala, janelas, montarModelo, qualidadeSeparacao, atribuirJanelas, rotularSegmentos, amostraDeVoz, SR } from '../js/speaker.js';
+import { voz, ruido, concat, FISIO, PAC, OUTRO } from './sintetico.mjs';
+import { analisarQuadros, nivelRuido, limiarDeFala, janelas, montarModelo, qualidadeSeparacao, atribuirJanelas, rotularSegmentos, amostraDeVoz } from '../js/speaker.js';
 
-function rng(seed) { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-
-// Gera uma voz sintética: trem de pulsos com jitter de pitch, filtrado por 3 ressonadores (formantes).
-function voz(seg, { f0, formantes, amp = 0.2, seed = 1 }) {
-  const n = Math.round(seg * SR), out = new Float32Array(n), r = rng(seed);
-  let fase = 0;
-  const filtros = formantes.map(([f, bw]) => {
-    const R = Math.exp(-Math.PI * bw / SR), th = 2 * Math.PI * f / SR;
-    return { a1: 2 * R * Math.cos(th), a2: -R * R, y1: 0, y2: 0 };
-  });
-  for (let i = 0; i < n; i++) {
-    const vib = f0 * (1 + 0.04 * Math.sin(2 * Math.PI * 4 * i / SR) + 0.01 * (r() - 0.5));
-    fase += vib / SR;
-    let x = 0;
-    if (fase >= 1) { fase -= 1; x = 1; }
-    x += 0.02 * (r() - 0.5);
-    let y = 0;
-    for (const f of filtros) { const v = x + f.a1 * f.y1 + f.a2 * f.y2; f.y2 = f.y1; f.y1 = v; y += v; }
-    const env = 0.6 + 0.4 * Math.sin(2 * Math.PI * 3 * i / SR) ** 2; // "sílabas"
-    out[i] = y * amp * env * 0.05;
-  }
-  return out;
-}
-function ruido(seg, amp = 0.002, seed = 9) { const n = Math.round(seg * SR), o = new Float32Array(n), r = rng(seed); for (let i = 0; i < n; i++) o[i] = amp * (r() - 0.5); return o; }
-function concat(...xs) { const n = xs.reduce((a, x) => a + x.length, 0), o = new Float32Array(n); let k = 0; for (const x of xs) { o.set(x, k); k += x.length; } return o; }
-
-const FISIO = { f0: 115, formantes: [[600, 90], [1100, 110], [2500, 160]] };
-const PAC = { f0: 215, formantes: [[850, 100], [1700, 120], [2900, 180]] };
-const OUTRO = { f0: 160, formantes: [[350, 60], [2300, 90], [3400, 200]] };
 
 test('calibração separa fisioterapeuta, paciente e marca voz estranha como ambiente', async () => {
   const qr = await analisarQuadros(ruido(3));

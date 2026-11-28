@@ -15,6 +15,10 @@ export function achatar(r) {
     segmentos_total: r.segmentos?.length ?? 0,
     segmentos_excluidos: (r.segmentos || []).filter((s) => s.falante === 'ambiente' || s.excluido).length,
     separacao_vozes: r.separacao ? `${r.separacao.rotulo} (${r.separacao.indice})` : 'sem calibração',
+    filtro_vozes: r.portao ? `${Math.round(r.portao.mantidos)} s de ${Math.round(r.portao.total)} s` : 'desligado',
+    patologia_repositorio: r.patologia_nome || '',
+    area: r.patologia_area || '',
+    anamnese_especifica: (r.roteiro || []).filter((x) => x.valor !== '' && x.valor != null).map((x) => `${x.pergunta} ${x.valor}`).join(' | '),
     campos_auto: (r.camposAuto || []).join(', '),
     campos_editados: (r.editados || []).join(', '),
     alertas_guardrail: (r.alertas || []).map((a) => a.msg).join(' | '),
@@ -31,7 +35,17 @@ function comRotulos(linha, colunas) {
   return o;
 }
 
-const COLUNAS = [...META.slice(0, 5), ...CAMPOS, ...META.slice(5)];
+const META_ID = META.filter((m) => ['id', 'criado_em', 'fisioterapeuta', 'crefito', 'consentimento', 'patologia_repositorio', 'area'].includes(m.key));
+const COLUNAS = [...META_ID, ...CAMPOS, ...META.filter((m) => !META_ID.includes(m))];
+
+/** Formato longo da anamnese específica: uma linha por pergunta respondida (ideal para Big Data por patologia). */
+export function linhasAnamneseEspecifica(registros) {
+  const out = [];
+  for (const r of registros) for (const x of r.roteiro || []) {
+    out.push({ 'ID da avaliação': r.id, Data: r.criado_em, Patologia: r.patologia_nome || '', Área: r.patologia_area || '', Item: x.id, Pergunta: x.pergunta, Resposta: x.valor ?? '' });
+  }
+  return out;
+}
 
 export function linhasIdentificadas(registros) {
   return registros.map((r) => comRotulos(achatar(r), COLUNAS));
@@ -91,6 +105,10 @@ export async function linhasPseudonimizadas(registros, salt) {
       if (c.pii || TEXTO_LIVRE.has(c.key)) continue;
       o[c.key] = v[c.key] ?? '';
     }
+    o.patologia_repositorio = r.patologia_nome || '';
+    o.area = r.patologia_area || '';
+    // respostas categóricas (com opções definidas) do roteiro específico – sem texto livre
+    for (const x of r.roteiro || []) if (x.categorico && x.valor) o[`esp.${r.patologia_id}.${x.id}`] = x.valor;
     o.separacao_vozes = r.separacao?.rotulo || 'sem calibração';
     o.n_campos_editados = (r.editados || []).length;
     o.versao_nlp = NLP_VERSAO;
@@ -102,7 +120,7 @@ export async function linhasPseudonimizadas(registros, salt) {
 // ---------------------------------------------------------------- arquivos
 export function paraCSV(linhas) {
   if (!linhas.length) return '﻿';
-  const cols = Object.keys(linhas[0]);
+  const cols = [...new Set(linhas.flatMap((l) => Object.keys(l)))];
   const esc = (x) => {
     const s = String(x ?? '');
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
