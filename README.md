@@ -123,9 +123,9 @@ Passo a passo completo em **[docs/INSTALACAO.md](docs/INSTALACAO.md)**. Resumo:
 1. Crie uma planilha Google → **Extensões → Apps Script** → cole [`apps-script/Code.gs`](apps-script/Code.gs) → salve.
 2. Escolha a função **`configurar`** → **Executar** → autorize. Ela cria o TOKEN, as abas e o agendamento do resumo diário, e **manda o TOKEN para o seu e-mail**.
 3. **Implantar → Nova implantação → App da Web** (Executar como: Eu; Acesso: Qualquer pessoa) → copie a URL `/exec`.
-4. No app: **engrenagem → URL + TOKEN → Testar conexão → Compartilhar configuração com a equipe**. Cada fisioterapeuta abre o link e toca em **Aplicar configuração**.
+4. No app: **engrenagem → URL + TOKEN → Testar conexão** (você entra como **moderador**) **→ Gerenciar equipe e convites**: cadastre os fisioterapeutas (em lote) e envie a cada um o **convite pessoal** por WhatsApp ou QR code. Cada acesso pode ser desativado individualmente.
 
-Os **estudos ficam na planilha** e são os mesmos em todos os celulares da equipe.
+Os **estudos e os roteiros das patologias ficam na planilha** e são os mesmos em todos os celulares. Só moderadores os alteram.
 
 > **Já tinha implantado uma versão anterior?** Cole o novo `Code.gs` e use *Implantar → Gerenciar implantações → (lápis) Editar → Versão: Nova versão → Implantar*. A URL continua a mesma.
 

@@ -27,8 +27,10 @@
 
 const ABAS = {
   avaliacoes: 'Avaliacoes', anamnese: 'AnamneseEspecifica', transcricoes: 'Transcricoes',
-  estudos: 'Estudos', notificacoes: 'Notificacoes', resumos: 'Resumos',
+  estudos: 'Estudos', notificacoes: 'Notificacoes', resumos: 'Resumos', equipe: 'Equipe', patologias: 'Patologias',
 };
+// Ações que só o moderador pode fazer (o TOKEN do script é o do moderador principal).
+const SO_MODERADOR = ['estudos', 'equipe_listar', 'equipe_salvar', 'patologias_salvar'];
 const RESPOSTAS = { abordar: 'Vou abordar o paciente', incluido: 'Incluído no estudo', nao_incluido: 'Não incluído' };
 
 // ============================================================================ configuração (rode uma vez no editor)
@@ -52,7 +54,8 @@ function configurar() {
     '',
     'Próximo passo: no editor do Apps Script, Implantar > Nova implantação > tipo App da Web >',
     'Executar como: Eu > Quem pode acessar: Qualquer pessoa > Implantar. Copie a URL que termina em /exec.',
-    'No app: Configurações > cole a URL e o TOKEN > Testar conexão > Compartilhar configuração com a equipe.',
+    'No app: Configurações > cole a URL e o TOKEN > Testar conexão. Você entra como MODERADOR.',
+    'Depois: Configurações > Gerenciar equipe e convites, para criar o acesso individual de cada fisioterapeuta.',
     '',
     'Guarde este e-mail: o TOKEN dá acesso para gravar na planilha.',
   ].join('\n');
@@ -67,12 +70,21 @@ function doPost(e) {
   lock.waitLock(25000);
   try {
     const req = JSON.parse(e.postData.contents);
-    const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-    if (!token || req.token !== token) return json_({ ok: false, erro: 'Token inválido. Confira o TOKEN nas propriedades do script e no app.' });
+    const quem = autenticar_(req.token);
+    if (!quem) return json_({ ok: false, erro: 'Acesso não autorizado (token inválido). Peça um novo convite ao moderador.' });
+    if (quem.bloqueado) return json_({ ok: false, erro: 'Acesso desativado pelo moderador.', bloqueado: true });
+    if (SO_MODERADOR.indexOf(req.tipo) >= 0 && quem.papel !== 'moderador') return json_({ ok: false, erro: 'Apenas o moderador pode fazer isso.' });
     const d = req.dados || {};
     lembrarUrl_(req.url_webapp);
     switch (req.tipo) {
-      case 'teste': garantirGatilho_(); return json_({ ok: true, msg: 'Conexão com a planilha central OK.' });
+      case 'teste':
+        garantirGatilho_();
+        registrarAcesso_(quem);
+        return json_({ ok: true, msg: 'Conexão com a planilha central OK.', papel: quem.papel, nome: quem.nome || '', crefito: quem.crefito || '' });
+      case 'equipe_listar': return json_({ ok: true, usuarios: lerObjetos_(aba_(ABAS.equipe)) });
+      case 'equipe_salvar': return json_(salvarEquipe_(d));
+      case 'patologias_listar': return json_(listarPatologias_());
+      case 'patologias_salvar': return json_(salvarPatologias_(d));
       case 'avaliacao': return json_(salvarAvaliacao_(d));
       case 'notificacao': return json_(notificar_(d));
       case 'estudos': return json_(salvarEstudos_(d));
@@ -154,10 +166,82 @@ function listarEstudos_() {
   return { ok: true, estudos: lerObjetos_(aba_(ABAS.estudos)) };
 }
 
+// ============================================================================ equipe e acessos individuais
+function gerarToken_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+}
+
+/** Moderador principal (TOKEN do script) ou um membro ativo da aba Equipe. */
+function autenticar_(token) {
+  token = String(token || '');
+  if (!token) return null;
+  const dono = PropertiesService.getScriptProperties().getProperty('TOKEN');
+  if (dono && token === dono) return { id: 'dono', papel: 'moderador', nome: '', crefito: '' };
+  const sh = planilha_().getSheetByName(ABAS.equipe);
+  if (!sh) return null;
+  const u = lerObjetos_(sh).filter(function (x) { return String(x.token) === token; })[0];
+  if (!u) return null;
+  if (String(u.ativo) !== 'sim') return { bloqueado: true, nome: u.nome };
+  return { id: u.id, papel: u.papel === 'moderador' ? 'moderador' : 'fisioterapeuta', nome: u.nome, crefito: u.crefito };
+}
+
+function registrarAcesso_(quem) {
+  if (!quem || quem.id === 'dono') return;
+  const sh = aba_(ABAS.equipe);
+  const linha = acharLinha_(sh, 'id', quem.id);
+  const col = cabecalhoAtual_(sh).indexOf('ultimo_acesso') + 1;
+  if (linha && col) sh.getRange(linha, col).setValue(new Date().toISOString());
+}
+
+/** Cria/atualiza membros da equipe (em lote). Novos membros recebem um token individual. */
+function salvarEquipe_(d) {
+  const sh = aba_(ABAS.equipe);
+  const atuais = lerObjetos_(sh);
+  const salvos = (d.usuarios || []).map(function (u) {
+    const ant = u.id ? atuais.filter(function (x) { return String(x.id) === String(u.id); })[0] : null;
+    const reg = {
+      id: ant ? ant.id : 'u_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12),
+      nome: String(u.nome != null ? u.nome : ant ? ant.nome : '').trim(),
+      crefito: String(u.crefito != null ? u.crefito : ant ? ant.crefito : '').trim(),
+      whatsapp: String(u.whatsapp != null ? u.whatsapp : ant ? ant.whatsapp : '').trim(),
+      email: String(u.email != null ? u.email : ant ? ant.email : '').trim(),
+      papel: (u.papel || (ant && ant.papel)) === 'moderador' ? 'moderador' : 'fisioterapeuta',
+      ativo: u.ativo === false || u.ativo === 'não' ? 'não' : u.ativo === true || u.ativo === 'sim' ? 'sim' : ant ? ant.ativo : 'sim',
+      token: ant && !u.novoToken ? ant.token : gerarToken_(),
+      criado_em: ant ? ant.criado_em : new Date().toISOString(),
+      ultimo_acesso: ant ? ant.ultimo_acesso : '',
+    };
+    if (!reg.nome) throw new Error('Informe o nome do fisioterapeuta.');
+    upsert_(sh, reg, 'id');
+    return reg;
+  });
+  return { ok: true, usuarios: salvos };
+}
+
+// ============================================================================ roteiros de patologia compartilhados
+function listarPatologias_() {
+  const lista = lerObjetos_(aba_(ABAS.patologias)).map(function (l) {
+    try { return JSON.parse(l.json); } catch (e) { return null; }
+  }).filter(function (x) { return x && x.id; });
+  return { ok: true, patologias: lista };
+}
+
+function salvarPatologias_(d) {
+  const sh = aba_(ABAS.patologias);
+  (d.patologias || []).forEach(function (pt) {
+    if (!pt || !pt.id) return;
+    upsert_(sh, { id: pt.id, nome: pt.nome || '', area: pt.area || '', cid: pt.cid || '', perguntas: (pt.roteiro || []).length, json: JSON.stringify(pt), atualizado_em: new Date().toISOString() }, 'id');
+  });
+  (d.remover || []).forEach(function (id) { removerLinhas_(sh, 'id', id); });
+  return { ok: true, msg: 'Patologias atualizadas.' };
+}
+
 // ============================================================================ avisos aos pesquisadores
 function notificar_(d) {
   if (!d.id) return { ok: false, erro: 'Aviso sem ID.' };
   if (!d.para) return { ok: false, erro: 'Estudo sem e-mail cadastrado.' };
+  const destinatarios = String(d.para).split(',').length;
+  if (MailApp.getRemainingDailyQuota() < destinatarios) return { ok: false, erro: 'Cota diária de e-mails do Google esgotada. O aviso será reenviado automaticamente amanhã.' };
   const sh = aba_(ABAS.notificacoes);
   if (acharLinha_(sh, 'id', d.id)) return { ok: true, msg: 'Aviso já enviado anteriormente.', duplicado: true };
 
@@ -217,6 +301,7 @@ function enviarResumos() {
   let enviados = 0;
   estudos.forEach(function (e) {
     if (e.ativo !== 'sim' || !e.email || e.resumo === 'nenhum') return;
+    if (MailApp.getRemainingDailyQuota() < String(e.email).split(',').length) return;
     if (e.resumo === 'semanal' && !segunda) return;
     const dias = e.resumo === 'semanal' ? 7 : 1;
     const inicio = new Date(agora.getTime() - dias * 86400000);

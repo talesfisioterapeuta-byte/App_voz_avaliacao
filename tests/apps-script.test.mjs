@@ -34,12 +34,12 @@ function planilhaFalsa() {
 
 function carregar(props = { TOKEN: 'segredo' }, { avulso = false } = {}) {
   const { abas, ss } = planilhaFalsa();
-  const emails = [], gatilhos = [], criadas = [];
+  const emails = [], gatilhos = [], criadas = [], cota = { valor: 100 };
   const ctx = {
     console,
     Logger: { log: () => {} },
     SpreadsheetApp: { getActiveSpreadsheet: () => (avulso ? null : ss), create: (n) => { criadas.push(n); return ss; }, openById: () => ss },
-    MailApp: { sendEmail: (a, b, c) => emails.push(typeof a === 'string' ? { to: a, subject: b, body: c } : a) },
+    MailApp: { sendEmail: (a, b, c) => emails.push(typeof a === 'string' ? { to: a, subject: b, body: c } : a), getRemainingDailyQuota: () => cota.valor },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: (s) => ({ setMimeType: () => JSON.parse(s) }), MimeType: { JSON: 'json' } },
@@ -61,7 +61,7 @@ function carregar(props = { TOKEN: 'segredo' }, { avulso = false } = {}) {
   vm.runInContext(readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8'), ctx);
   const post = (tipo, dados, token = 'segredo', url_webapp) => ctx.doPost({ postData: { contents: JSON.stringify({ token, tipo, dados, url_webapp }) } });
   const objetos = (nome) => { const sh = abas[nome]; if (!sh) return []; const [cab, ...ls] = sh.rows; return ls.map((l) => Object.fromEntries(cab.map((k, i) => [k, l[i]]))); };
-  return { ctx, post, abas, emails, gatilhos, objetos, props, criadas };
+  return { ctx, post, abas, emails, gatilhos, objetos, props, criadas, cota };
 }
 
 const aviso = (id, estudo_id = 'e1', extra = {}) => ({
@@ -184,4 +184,66 @@ test('estudos: cada celular só altera o que mudou (não apaga os estudos dos ou
   post('estudos', { estudos: [{ id: 'e1', titulo: 'A2', email: 'a@x.org', ativo: 'sim' }], remover: ['e2'] });
   const r = post('listar_estudos', {});
   assert.deepEqual(r.estudos.map((e) => [e.id, e.titulo]), [['e1', 'A2']]);
+});
+
+test('equipe: convite individual, papéis e desativação de acesso', () => {
+  const { post, objetos } = carregar();
+  const r = post('equipe_salvar', { usuarios: [
+    { nome: 'Carlos Lima', crefito: '12345-F', whatsapp: '11 98888-7777' },
+    { nome: 'Dra. Ana', crefito: '999-F', papel: 'moderador' },
+  ] });
+  assert.equal(r.ok, true);
+  const [carlos, ana] = r.usuarios;
+  assert.match(carlos.token, /^[0-9a-f]{64}$/);
+  assert.notEqual(carlos.token, ana.token);
+  // fisioterapeuta entra com o próprio token e recebe o papel
+  const t = post('teste', {}, carlos.token);
+  assert.deepEqual([t.ok, t.papel, t.nome, t.crefito], [true, 'fisioterapeuta', 'Carlos Lima', '12345-F']);
+  assert.ok(objetos('Equipe').find((u) => u.id === carlos.id).ultimo_acesso, 'último acesso registrado');
+  // fisioterapeuta avalia e lista estudos, mas não altera estudos nem equipe
+  assert.equal(post('avaliacao', { linha: { id: 'av1' } }, carlos.token).ok, true);
+  assert.equal(post('listar_estudos', {}, carlos.token).ok, true);
+  const neg = post('estudos', { estudos: [{ id: 'e1', titulo: 'X' }] }, carlos.token);
+  assert.deepEqual([neg.ok, neg.erro], [false, 'Apenas o moderador pode fazer isso.']);
+  assert.equal(post('equipe_listar', {}, carlos.token).ok, false);
+  // moderadora convidada pode gerenciar
+  assert.equal(post('teste', {}, ana.token).papel, 'moderador');
+  assert.equal(post('estudos', { estudos: [{ id: 'e1', titulo: 'X' }] }, ana.token).ok, true);
+  // desativar o Carlos não afeta os outros
+  post('equipe_salvar', { usuarios: [{ id: carlos.id, ativo: false }] });
+  const bloq = post('teste', {}, carlos.token);
+  assert.equal(bloq.ok, false);
+  assert.match(bloq.erro, /desativado/);
+  assert.equal(post('teste', {}, ana.token).ok, true);
+  assert.equal(objetos('Equipe').find((u) => u.id === carlos.id).nome, 'Carlos Lima', 'dados mantidos ao desativar');
+  // reativar e gerar novo token (convite perdido)
+  const novo = post('equipe_salvar', { usuarios: [{ id: carlos.id, ativo: true, novoToken: true }] }).usuarios[0];
+  assert.notEqual(novo.token, carlos.token);
+  assert.equal(post('teste', {}, carlos.token).ok, false, 'token antigo deixa de funcionar');
+  assert.equal(post('teste', {}, novo.token).ok, true);
+  // dono (TOKEN do script) continua moderador
+  assert.equal(post('teste', {}).papel, 'moderador');
+});
+
+test('roteiros de patologia compartilhados pelo moderador', () => {
+  const { post } = carregar();
+  const pat = { id: 'avc', nome: 'AVC', roteiro: [{ id: 'lado', pergunta: 'Qual lado?', palavras: 'lado', opcoes: 'direito, esquerdo' }, { id: 'ortese', pergunta: 'Usa órtese?', palavras: 'ortese', opcoes: 'sim, não' }] };
+  assert.equal(post('patologias_salvar', { patologias: [pat] }).ok, true);
+  const l = post('patologias_listar', {});
+  assert.deepEqual(l.patologias[0].roteiro.map((x) => x.id), ['lado', 'ortese']);
+  post('patologias_salvar', { remover: ['avc'] });
+  assert.equal(post('patologias_listar', {}).patologias.length, 0);
+});
+
+test('cota de e-mail esgotada: aviso fica pendente (sem perder) e não é marcado como enviado', () => {
+  const { post, emails, cota, objetos } = carregar();
+  cota.valor = 1; // aviso tem 2 destinatários
+  const r = post('notificacao', aviso('n1'));
+  assert.equal(r.ok, false);
+  assert.match(r.erro, /Cota diária/);
+  assert.equal(emails.length, 0);
+  assert.equal(objetos('Notificacoes').length, 0);
+  cota.valor = 100;
+  assert.equal(post('notificacao', aviso('n1')).ok, true);
+  assert.equal(emails.length, 1);
 });

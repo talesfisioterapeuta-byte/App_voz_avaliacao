@@ -2,7 +2,7 @@
 // É usado pelo formulário, pela extração (NLP), pela planilha e pelo dicionário de dados.
 // pii: true  -> dado identificável; removido na exportação pseudonimizada (Big Data).
 
-export const APP_VERSAO = '1.3.0';
+export const APP_VERSAO = '1.4.0';
 
 export const SECOES = [
   'Identificação',

@@ -43,8 +43,8 @@ export function criarFila(io) {
           falhas++;
           const msg = String(err?.message || err);
           await io.salvar({ ...item, tentativas: item.tentativas + 1, ultimoErro: msg, ultima_tentativa: agora() });
-          // erro de rede/servidor: interrompe e tenta depois; erro do item (ex.: sem e-mail) segue para o próximo
-          if (!/sem e-mail|inválid/i.test(msg)) break;
+          // erro do próprio item (sem e-mail, cota de e-mail, permissão): segue para os próximos; erro de rede: para e tenta depois
+          if (!/sem e-mail|inválid|cota|apenas o moderador/i.test(msg)) break;
         }
       }
       return { enviados, falhas, restantes: (await io.listar()).length };

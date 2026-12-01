@@ -81,6 +81,7 @@ async function rota() {
     if (base === 'patologia') return await telaPatologia(arg.split('/').map(decodeURIComponent).join('/'));
     if (base === 'dados') return await telaDados();
     if (base === 'config') return await telaConfig(new URLSearchParams(consulta).get('equipe'));
+    if (base === 'equipe') return await telaEquipe();
     location.hash = '#/';
   } catch (err) {
     console.error(err);
@@ -100,6 +101,7 @@ async function telaInicio() {
     ${mostrarRasc ? `<div class="card destaque"><strong>Gravação interrompida encontrada</strong>
       <p class="sec" style="margin:4px 0 8px">${dataBR(rasc.salvo_em)} · cerca de ${Math.max(1, Math.round((rasc.segundos || 0) / 60))} min gravados. O áudio ficou guardado no aparelho.</p>
       <div class="linha"><button class="btn-pri btn-peq" id="bRecup">Recuperar e processar</button><button class="btn-peq btn-perigo" id="bDescRasc">Descartar</button></div></div>` : ''}
+    ${cfg.acessoBloqueado ? '<div class="alerta erro">Seu acesso à planilha da equipe foi desativado pelo moderador. As avaliações ficam só neste aparelho.</div>' : ''}
     ${!cfg.fisioterapeuta ? `<div class="alerta aviso">Configure seu nome e CREFITO antes da primeira avaliação. <a href="#/config">Abrir configurações</a></div>` : ''}
     ${sessao && !sessao.salvo ? `<div class="card destaque linha entre"><span>Há uma avaliação em andamento.</span><a class="btn btn-pri btn-peq" href="#/nova">Continuar</a></div>` : ''}
     <div class="card">
@@ -1163,7 +1165,9 @@ async function telaPesquisa(editarId) {
     <h1>Pesquisa integrada</h1>
     <p class="sec">Cadastre cada estudo com o(s) e-mail(s) dos pesquisadores. Quando chega um paciente compatível, eles recebem <strong>automaticamente</strong> um e-mail com nome do paciente, patologia, fisioterapeuta avaliador e resultado da pré-triagem, e respondem com um toque. Também recebem um <strong>resumo diário dizendo se chegou ou não</strong> paciente compatível.</p>
     ${!cfg.appsScriptUrl ? '<div class="alerta aviso">Para enviar e-mails automaticamente, configure a planilha central (Google Apps Script) em <a href="#/config">Configurações</a>. Até lá, os avisos ficam guardados na fila.</div>' : ''}
-    <details class="card" ${e.id || !estudos.length ? 'open' : ''} id="dEstudo"><summary><strong>${e.id ? 'Editar estudo' : '+ Cadastrar novo estudo'}</strong></summary>
+    ${!souModerador() ? '<div class="alerta info">Os estudos são cadastrados pela moderação e valem para toda a equipe.</div>' : ''}
+    ${souModerador() && cfg.appsScriptUrl ? '<p><a class="btn btn-peq" href="#/equipe">Equipe e convites</a></p>' : ''}
+    <details class="card ${souModerador() ? '' : 'oculto'}" ${e.id || !estudos.length ? 'open' : ''} id="dEstudo"><summary><strong>${e.id ? 'Editar estudo' : '+ Cadastrar novo estudo'}</strong></summary>
     <form id="fEstudo" style="margin-top:10px">
       <div class="grade">
         <div class="campo"><label for="eTit" class="obrig">Título do estudo</label><input id="eTit" required value="${esc(e.titulo)}"></div>
@@ -1189,7 +1193,7 @@ async function telaPesquisa(editarId) {
       <small class="sec">${esc(x.diretorio || 'Sem diretório')} · ${esc(x.coordenador)} · ${esc(emailsDoEstudo(x).join(', ') || 'sem e-mail')} · resumo ${esc({ diario: 'diário', semanal: 'semanal', nenhum: 'desligado' }[x.resumo || 'diario'])}</small>
       ${painel(x)}
       <p style="font-size:.88rem;margin-top:6px">Alvo: ${esc([x.patologias, x.cids].filter(Boolean).join(' | ') || '-')} · Idade: ${esc(x.idadeMin || '–')} a ${esc(x.idadeMax || '–')}${x.exclusao ? ' · Exclusão: ' + esc(x.exclusao) : ''}</p>
-      <div class="linha"><button class="btn-peq" data-ed="${esc(x.id)}">Editar</button><button class="btn-peq btn-perigo" data-rm="${esc(x.id)}">Remover</button></div>
+      ${souModerador() ? `<div class="linha"><button class="btn-peq" data-ed="${esc(x.id)}">Editar</button><button class="btn-peq btn-perigo" data-rm="${esc(x.id)}">Remover</button></div>` : ''}
     </div>`).join('') || '<p class="vazio">Nenhum estudo cadastrado.</p>'}
     <h2>Avisos enviados</h2>
     <div class="card tab-rol">${notifs.length ? `<table><tr><th>Data</th><th>Estudo</th><th>Paciente</th><th>Pré-triagem</th><th>Envio</th><th>Resposta</th></tr>
@@ -1261,7 +1265,7 @@ async function telaDados() {
     <div class="card pilha">
       ${cfg.appsScriptUrl ? `<button class="btn-bloco" id="xSync" ${pend ? '' : 'disabled'}>Colocar ${pend} avaliação(ões) não enviada(s) na fila</button>` : '<p class="sec">Configure a URL do Apps Script em <a href="#/config">Configurações</a> para consolidar as avaliações de toda a equipe numa planilha única e enviar os e-mails aos pesquisadores (gratuito).</p>'}
       <h3 style="margin-top:8px">Fila de envio (${filaItens.length})</h3>
-      ${filaItens.length ? `<div class="tab-rol"><table><tr><th>Tipo</th><th>Desde</th><th>Tentativas</th><th>Último erro</th></tr>${filaItens.map((f) => `<tr><td>${esc({ avaliacao: 'Avaliação', notificacao: 'Aviso a pesquisador', estudos: 'Lista de estudos' }[f.tipo] || f.tipo)}</td><td>${dataBR(f.criado_em)}</td><td class="num">${f.tentativas}</td><td><small>${esc(f.ultimoErro || '–')}</small></td></tr>`).join('')}</table></div>
+      ${filaItens.length ? `<div class="tab-rol"><table><tr><th>Tipo</th><th>Desde</th><th>Tentativas</th><th>Último erro</th></tr>${filaItens.map((f) => `<tr><td>${esc({ avaliacao: 'Avaliação', notificacao: 'Aviso a pesquisador', estudos: 'Lista de estudos', patologias_salvar: 'Roteiros de patologia' }[f.tipo] || f.tipo)}</td><td>${dataBR(f.criado_em)}</td><td class="num">${f.tentativas}</td><td><small>${esc(f.ultimoErro || '–')}</small></td></tr>`).join('')}</table></div>
         <button class="btn-pri btn-bloco" id="xFila">Enviar agora</button>` : '<p class="sec">Nada pendente. Tudo o que foi salvo já chegou à planilha central.</p>'}
       <small class="sec">Sem internet, nada se perde: a fila é enviada sozinha quando a conexão volta.</small>
     </div>
@@ -1337,7 +1341,7 @@ async function telaPatologias() {
     <p class="sec">Cada patologia reúne os pacientes avaliados, o perfil clínico agregado e o roteiro de anamnese específico, que se soma à anamnese comum feita com todos os pacientes.</p>
     ${perfilHTML(agregar(avs), 'Anamnese comum – todos os pacientes do serviço')}
     ${semClass ? `<div class="alerta info">${semClass} avaliação(ões) sem patologia classificada. Abra a avaliação e escolha a patologia em “Editar”.</div>` : ''}
-    <div class="linha entre" style="margin-top:8px"><h2>Patologias (${pats.length})</h2><button class="btn-pri btn-peq" id="bNovaPat">Nova patologia</button></div>
+    <div class="linha entre" style="margin-top:8px"><h2>Patologias (${pats.length})</h2>${souModerador() ? '<button class="btn-pri btn-peq" id="bNovaPat">Nova patologia</button>' : ''}</div>
     <input type="text" id="buscaPat" placeholder="Buscar patologia, CID ou sinônimo" aria-label="Buscar patologia">
     <div id="listaPat" style="margin-top:10px"></div>`;
   const desenhar = (f = '') => {
@@ -1359,7 +1363,7 @@ async function telaPatologias() {
   };
   desenhar();
   $('#buscaPat').oninput = (e) => desenhar(e.target.value);
-  $('#bNovaPat').onclick = async () => {
+  if ($('#bNovaPat')) $('#bNovaPat').onclick = async () => {
     const nome = prompt('Nome da patologia:');
     if (!nome?.trim()) return;
     const id = 'pat_' + db.novoId();
@@ -1387,7 +1391,7 @@ async function telaPatologia(id) {
       <p class="sec">CID-10 ${esc(pat.cid || '–')} · Reconhecida na fala por: ${esc(pat.sinonimos || '–')}</p>
       <div class="linha">
         <button class="btn-pri btn-peq" id="bAvaliar">Nova avaliação com este roteiro</button>
-        <button class="btn-peq" id="bEd">${editar ? 'Fechar edição' : 'Editar roteiro'}</button>
+        ${souModerador() ? `<button class="btn-peq" id="bEd">${editar ? 'Fechar edição' : 'Editar roteiro'}</button>` : ''}
         <button class="btn-peq" id="bXls" ${avs.length ? '' : 'disabled'}>Planilha desta patologia (.xlsx)</button>
       </div>
     </div>
@@ -1412,7 +1416,7 @@ async function telaPatologia(id) {
     ${estudos.length ? estudos.map((e) => `<div class="card"><strong>${esc(e.titulo)}</strong><br><small class="sec">${esc(e.diretorio || '')} · Coord.: ${esc(e.coordenador || '-')} · ${e.ativo !== false ? 'recrutando' : 'inativo'}</small></div>`).join('')
     : '<div class="card"><p class="sec">Nenhum estudo cadastrado para esta patologia. <a href="#/pesquisa">Cadastrar estudo</a></p></div>'}`;
 
-  $('#bEd').onclick = () => { location.hash = '#/patologia/' + encodeURIComponent(pat.id) + (editar ? '' : '/editar'); };
+  if ($('#bEd')) $('#bEd').onclick = () => { location.hash = '#/patologia/' + encodeURIComponent(pat.id) + (editar ? '' : '/editar'); };
   $('#bAvaliar').onclick = () => {
     if (sessao && !sessao.salvo && sessao.etapa !== 'consentimento' && !confirm('Descartar a avaliação em andamento?')) return;
     novaSessao();
@@ -1428,7 +1432,7 @@ async function telaPatologia(id) {
     baixarXLSX(`fisiovoz_${pat.id}_${new Date().toISOString().slice(0, 10)}.xlsx`, { [pat.nome.slice(0, 28)]: linhas, AnamneseEspecifica: linhasAnamneseEspecifica(avs) })
       .catch((e) => toast(e.message, 'erro'));
   };
-  if (editar) ligarEditorPatologia(pat);
+  if (editar && souModerador()) ligarEditorPatologia(pat);
 }
 
 function itemHTML(it) {
@@ -1480,6 +1484,7 @@ function ligarEditorPatologia(pat) {
     const semPalavras = atualizado.roteiro.filter((it) => !it.palavras);
     if (semPalavras.length) { toast(`Informe palavras-chave para: ${semPalavras.map((x) => x.pergunta).join('; ')}`, 'erro'); return; }
     await db.salvar('patologias', atualizado);
+    if (cfg.appsScriptUrl) { await fila.enfileirar('patologias_salvar', { patologias: [atualizado] }); processarFila(); }
     await db.auditar('patologia_editada', { patologiaId: pat.id, usuario: cfg.fisioterapeuta });
     toast('Patologia salva.');
     location.hash = '#/patologia/' + encodeURIComponent(pat.id);
@@ -1487,24 +1492,246 @@ function ligarEditorPatologia(pat) {
   if ($('#bRmPat')) $('#bRmPat').onclick = async () => {
     if (!confirm('Excluir esta patologia do repositório? As avaliações já salvas mantêm o registro.')) return;
     await db.remover('patologias', pat.id);
+    if (cfg.appsScriptUrl) { await fila.enfileirar('patologias_salvar', { remover: [pat.id] }); processarFila(); }
     location.hash = '#/patologias';
   };
 }
 
 // ------------------------------------------------------------------ CONFIGURAÇÕES
-function linkDaEquipe() {
-  const dados = { url: cfg.appsScriptUrl, token: cfg.appsScriptToken, inst: cfg.instituicao, setor: cfg.setor };
-  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(dados)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `${location.origin}${location.pathname}#/config?equipe=${b64}`;
+// ------------------------------------------------------------------ PAPÉIS E CONVITES INDIVIDUAIS
+/** Sem planilha central o app é de uso individual (tudo liberado). Com planilha, só o moderador altera estudos/roteiros/equipe. */
+const souModerador = () => !cfg.appsScriptUrl || cfg.papel === 'moderador';
+const ROTULO_PAPEL = { moderador: 'Moderador', fisioterapeuta: 'Fisioterapeuta' };
+
+function codificar(o) {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Link de acesso: planilha central + token (individual) + nome do serviço. */
+function linkConvite(token, extra = {}) {
+  return `${location.origin}${location.pathname}#/config?equipe=${codificar({ u: cfg.appsScriptUrl, t: token, i: cfg.instituicao, ...extra })}`;
 }
 
 function lerLinkDaEquipe(b64) {
   try {
-    const json = decodeURIComponent(escape(atob(b64.replace(/-/g, '+').replace(/_/g, '/'))));
-    const d = JSON.parse(json);
-    if (!/^https:\/\/script\.google\.com\//.test(d.url || '') || !d.token) return null;
-    return d;
+    const d = JSON.parse(decodeURIComponent(escape(atob(b64.replace(/-/g, '+').replace(/_/g, '/')))));
+    const r = { url: d.url || d.u, token: d.token || d.t, inst: d.inst || d.i, setor: d.setor || d.s, nome: d.n };
+    if (!/^https:\/\/script\.google\.com\//.test(r.url || '') || !r.token) return null;
+    return r;
   } catch { return null; }
+}
+
+let _qr;
+function carregarQR() {
+  if (window.qrcode) return Promise.resolve();
+  _qr ||= new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = 'js/vendor/qrcode.js';
+    s.onload = ok;
+    s.onerror = () => { _qr = null; falha(new Error('Não foi possível gerar o QR code.')); };
+    document.head.appendChild(s);
+  });
+  return _qr;
+}
+async function qrSVG(texto) {
+  await carregarQR();
+  const q = window.qrcode(0, 'L');
+  q.addData(texto);
+  q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+}
+
+/** Confirma no servidor o papel deste celular (moderador/fisioterapeuta) e se o acesso continua ativo. */
+async function atualizarPapel() {
+  if (!cfg.appsScriptUrl || !navigator.onLine) return;
+  try {
+    const r = await enviarParaPlanilha(cfg, 'teste', {});
+    cfg.papel = r.papel || cfg.papel;
+    if (!cfg.fisioterapeuta && r.nome) cfg.fisioterapeuta = r.nome;
+    if (!cfg.crefito && r.crefito) cfg.crefito = r.crefito;
+    cfg.acessoBloqueado = false;
+    await db.salvarConfig(cfg);
+  } catch (err) {
+    if (/desativado/i.test(err.message)) {
+      const novo = !cfg.acessoBloqueado;
+      cfg.acessoBloqueado = true;
+      await db.salvarConfig(cfg);
+      if (novo) toast('Seu acesso foi desativado pelo moderador.', 'erro');
+      if ((location.hash || '#/') === '#/') telaInicio();
+    }
+  }
+}
+
+/** Baixa os roteiros de patologia definidos pela moderação (iguais em todos os celulares). */
+async function baixarPatologias({ enviarLocaisSeVazio = false } = {}) {
+  if (!cfg.appsScriptUrl || !navigator.onLine) return false;
+  const pend = async () => (await db.listar('fila')).some((f) => f.tipo === 'patologias_salvar');
+  if (await pend()) await processarFila();
+  if (await pend()) return false;
+  try {
+    const r = await enviarParaPlanilha(cfg, 'patologias_listar', {});
+    const remotas = (r?.patologias || []).filter((x) => x && x.id && x.nome);
+    const locais = await db.listar('patologias');
+    if (!remotas.length) {
+      if (enviarLocaisSeVazio && cfg.papel === 'moderador' && locais.length) {
+        await fila.enfileirar('patologias_salvar', { patologias: locais });
+        processarFila();
+      }
+      return true;
+    }
+    const ids = new Set(remotas.map((x) => x.id));
+    for (const x of remotas) await db.salvar('patologias', x);
+    for (const x of locais) if (!x.padrao && !ids.has(x.id)) await db.remover('patologias', x.id);
+    _pats = null;
+    return true;
+  } catch { return false; }
+}
+
+function mensagemConvite(u, link) {
+  return [
+    `Olá, ${u.nome}! Este é o seu acesso pessoal ao FisioVoz – ${cfg.instituicao}.`,
+    '',
+    '1) Abra o link abaixo no celular e toque em "Aplicar configuração".',
+    '2) Instale o app: no Android, toque em "Instalar no celular"; no iPhone, use o Safari: Compartilhar > Adicionar à Tela de Início e, dentro do app, cole este link na engrenagem.',
+    '3) Na engrenagem, toque em "Baixar modelo agora" (use Wi-Fi).',
+    '',
+    `Seu link (pessoal – não repasse): ${link}`,
+  ].join('\n');
+}
+
+function lerListaEquipe(texto) {
+  return texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const p = (/[;\t]/.test(l) ? l.split(/[;\t]/) : l.split(',')).map((x) => x.trim());
+    return { nome: p[0] || '', crefito: p[1] || '', whatsapp: p[2] || '', papel: /moderador/i.test(p[3] || '') ? 'moderador' : 'fisioterapeuta' };
+  }).filter((u) => u.nome.length >= 3);
+}
+
+async function telaEquipe() {
+  if (!cfg.appsScriptUrl) { app.innerHTML = '<div class="alerta aviso">Configure a planilha central em <a href="#/config">Configurações</a> para gerenciar a equipe.</div>'; return; }
+  if (cfg.papel !== 'moderador') { app.innerHTML = '<div class="alerta aviso">Somente o moderador gerencia a equipe. <a href="#/config">Voltar</a></div>'; return; }
+  app.innerHTML = '<h1>Equipe e acessos</h1><p class="sec">Carregando a equipe da planilha central…</p>';
+  let usuarios = [];
+  try { usuarios = (await enviarParaPlanilha(cfg, 'equipe_listar', {})).usuarios || []; }
+  catch (err) { app.innerHTML = `<h1>Equipe e acessos</h1><div class="alerta erro">Não foi possível carregar a equipe: ${esc(err.message)}</div>`; return; }
+  usuarios.sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+  const ativos = usuarios.filter((u) => u.ativo === 'sim');
+  const nunca = ativos.filter((u) => !u.ultimo_acesso).length;
+
+  app.innerHTML = `
+    <a href="#/config" class="btn-link">← Configurações</a>
+    <h1>Equipe e acessos</h1>
+    <p class="sec">Cada fisioterapeuta recebe um <strong>link pessoal</strong>. O moderador pode desativar o acesso de uma pessoa sem afetar as outras. Fisioterapeutas avaliam pacientes e veem os estudos; só moderadores alteram estudos, roteiros e equipe.</p>
+    <div id="qrBox"></div>
+    <div class="grade" style="grid-template-columns:repeat(3,1fr);text-align:center;gap:6px;margin-bottom:12px">
+      ${[['Ativos', ativos.length], ['Nunca acessaram', nunca], ['Desativados', usuarios.length - ativos.length]].map(([r, v]) => `<div class="card" style="margin:0;padding:8px"><div class="num" style="font-size:1.4rem;font-weight:700">${v}</div><small class="sec">${r}</small></div>`).join('')}
+    </div>
+    <div class="card">
+      <h3>Instalar no meu celular (moderador)</h3>
+      <p class="sec" style="font-size:.9rem">Mostre o QR code nesta tela e aponte a câmera do seu celular para ele. Abra o link e toque em <strong>Aplicar configuração</strong>.</p>
+      <button class="btn-pri btn-peq" id="bMeuQR">Mostrar QR code do meu acesso</button>
+    </div>
+    <details class="card" ${usuarios.length ? '' : 'open'}>
+      <summary><strong>+ Adicionar fisioterapeutas</strong></summary>
+      <form id="fUsuario" style="margin-top:10px">
+        <div class="grade">
+          <div class="campo"><label for="uNome" class="obrig">Nome</label><input id="uNome" required></div>
+          <div class="campo"><label for="uCref">CREFITO</label><input id="uCref"></div>
+          <div class="campo"><label for="uWpp">WhatsApp (com DDD)</label><input id="uWpp" type="tel" placeholder="11 99999-9999"></div>
+          <div class="campo"><label for="uPapel">Papel</label><select id="uPapel"><option value="fisioterapeuta">Fisioterapeuta</option><option value="moderador">Moderador</option></select></div>
+        </div>
+        <button class="btn-pri btn-peq" type="submit">Adicionar</button>
+      </form>
+      <div class="campo" style="margin-top:14px"><label for="uLote">Vários de uma vez: um por linha, no formato <code>Nome; CREFITO; WhatsApp</code></label>
+        <textarea id="uLote" rows="6" placeholder="Ana Souza; 12345-F; 11 98888-0001&#10;Bruno Lima; 23456-F; 11 98888-0002"></textarea>
+        <small class="sec">Dá para copiar as colunas direto de uma planilha do Excel ou Google Planilhas e colar aqui.</small></div>
+      <button class="btn-peq" id="bLote">Adicionar todos</button>
+    </details>
+    <div class="linha entre"><h2>Equipe (${usuarios.length})</h2></div>
+    <input type="text" id="uBusca" placeholder="Buscar por nome ou CREFITO" aria-label="Buscar na equipe">
+    <div id="uLista" style="margin-top:10px"></div>`;
+
+  const desenhar = (f = '') => {
+    const fn = f.toLowerCase();
+    const it = usuarios.filter((u) => !fn || `${u.nome} ${u.crefito}`.toLowerCase().includes(fn));
+    $('#uLista').innerHTML = it.map((u) => `
+      <div class="card" data-u="${esc(u.id)}">
+        <div class="linha entre"><strong>${esc(u.nome)}</strong>
+          <span><span class="chip ${u.papel === 'moderador' ? 'ok' : 'media'}">${ROTULO_PAPEL[u.papel] || 'Fisioterapeuta'}</span>
+          <span class="chip ${u.ativo === 'sim' ? '' : 'erro'}">${u.ativo === 'sim' ? 'ativo' : 'desativado'}</span></span></div>
+        <small class="sec">${u.crefito ? 'CREFITO ' + esc(u.crefito) + ' · ' : ''}${u.whatsapp ? esc(u.whatsapp) + ' · ' : ''}${u.ultimo_acesso ? 'último acesso ' + dataBR(u.ultimo_acesso) : '<strong>ainda não acessou</strong>'}</small>
+        <div class="linha" style="margin-top:8px">
+          ${u.ativo === 'sim' ? `
+            ${u.whatsapp ? `<a class="btn btn-peq btn-pri" target="_blank" rel="noopener" data-wpp="${esc(u.id)}">Enviar convite no WhatsApp</a>` : ''}
+            <button class="btn-peq" data-share="${esc(u.id)}">Compartilhar convite</button>
+            <button class="btn-peq" data-qr="${esc(u.id)}">QR code</button>
+            <button class="btn-peq btn-perigo" data-off="${esc(u.id)}">Desativar</button>` : `
+            <button class="btn-peq" data-on="${esc(u.id)}">Reativar (novo link)</button>`}
+        </div>
+      </div>`).join('') || '<p class="vazio">Ninguém cadastrado ainda.</p>';
+    for (const a of $$('[data-wpp]')) {
+      const u = usuarios.find((x) => x.id === a.dataset.wpp);
+      a.href = linkWhatsApp(u.whatsapp, mensagemConvite(u, linkConvite(u.token)));
+    }
+    $$('[data-share]').forEach((b) => (b.onclick = async () => {
+      const u = usuarios.find((x) => x.id === b.dataset.share);
+      const link = linkConvite(u.token);
+      const texto = mensagemConvite(u, link);
+      try {
+        if (navigator.share) await navigator.share({ title: 'Acesso ao FisioVoz', text: texto });
+        else { await navigator.clipboard.writeText(texto); toast(`Convite de ${u.nome} copiado. Cole no WhatsApp ou e-mail.`); }
+      } catch (err) { if (err?.name !== 'AbortError') prompt('Copie o convite:', link); }
+    }));
+    $$('[data-qr]').forEach((b) => (b.onclick = () => {
+      const u = usuarios.find((x) => x.id === b.dataset.qr);
+      mostrarQR(`Acesso de ${u.nome}`, linkConvite(u.token), `Peça para ${esc(u.nome)} apontar a câmera do celular para o QR code e tocar em <strong>Aplicar configuração</strong>.`);
+    }));
+    $$('[data-off]').forEach((b) => (b.onclick = async () => {
+      const u = usuarios.find((x) => x.id === b.dataset.off);
+      if (!confirm(`Desativar o acesso de ${u.nome}? O celular dessa pessoa deixa de enviar dados à planilha.`)) return;
+      await salvarUsuarios([{ id: u.id, ativo: false }], `Acesso de ${u.nome} desativado.`);
+    }));
+    $$('[data-on]').forEach((b) => (b.onclick = async () => {
+      const u = usuarios.find((x) => x.id === b.dataset.on);
+      await salvarUsuarios([{ id: u.id, ativo: true, novoToken: true }], `${u.nome} reativado(a). Envie o novo convite: o link antigo não funciona mais.`);
+    }));
+  };
+  const mostrarQR = async (titulo, link, instr) => {
+    try {
+      const svg = await qrSVG(link);
+      $('#qrBox').innerHTML = `<div class="card destaque" style="text-align:center">
+        <div class="linha entre"><strong>${esc(titulo)}</strong><button class="btn-link" id="bFecharQR">Fechar</button></div>
+        <div style="max-width:320px;margin:10px auto;background:#fff;padding:6px;border-radius:8px">${svg}</div>
+        <p class="sec" style="font-size:.9rem">${instr}</p>
+        <button class="btn-peq" id="bCopiarQR">Copiar link</button></div>`;
+      $('#bFecharQR').onclick = () => ($('#qrBox').innerHTML = '');
+      $('#bCopiarQR').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copiado.'); } catch { prompt('Copie o link:', link); } };
+      window.scrollTo(0, 0);
+    } catch (err) { toast(err.message, 'erro'); }
+  };
+  const salvarUsuarios = async (lista, msg) => {
+    try {
+      await enviarParaPlanilha(cfg, 'equipe_salvar', { usuarios: lista });
+      toast(msg);
+      telaEquipe();
+    } catch (err) { toast('Não foi possível salvar: ' + err.message, 'erro'); }
+  };
+  desenhar();
+  $('#uBusca').oninput = (e) => desenhar(e.target.value);
+  $('#bMeuQR').onclick = () => mostrarQR('Meu acesso de moderador', linkConvite(cfg.appsScriptToken, { s: cfg.setor }),
+    'Este QR dá acesso de <strong>moderador</strong>: use só no seu celular e não compartilhe.');
+  $('#fUsuario').onsubmit = (e) => {
+    e.preventDefault();
+    salvarUsuarios([{ nome: $('#uNome').value.trim(), crefito: $('#uCref').value.trim(), whatsapp: $('#uWpp').value.trim(), papel: $('#uPapel').value }], 'Fisioterapeuta adicionado(a). Envie o convite.');
+  };
+  $('#bLote').onclick = () => {
+    const lista = lerListaEquipe($('#uLote').value);
+    if (!lista.length) { toast('Cole ao menos uma linha com o nome.', 'erro'); return; }
+    const existentes = new Set(usuarios.map((u) => String(u.nome).toLowerCase()));
+    const novos = lista.filter((u) => !existentes.has(u.nome.toLowerCase()));
+    if (!novos.length) { toast('Todos já estão cadastrados.'); return; }
+    if (!confirm(`Adicionar ${novos.length} pessoa(s) à equipe?`)) return;
+    salvarUsuarios(novos, `${novos.length} pessoa(s) adicionada(s). Agora envie os convites.`);
+  };
 }
 
 async function telaConfig(equipe) {
@@ -1513,6 +1740,7 @@ async function telaConfig(equipe) {
     ${equipe ? (conv ? `<div class="card destaque">
         <h2 style="margin-top:0">Configurar este celular para a equipe</h2>
         <p>Serviço: <strong>${esc(conv.inst || '-')}</strong>${conv.setor ? ` · setor ${esc(conv.setor)}` : ''}</p>
+        ${cfg.appsScriptUrl && cfg.appsScriptToken && cfg.appsScriptToken !== conv.token ? '<p class="alerta aviso">Este celular já tem um acesso configurado. Aplicar o link substitui o acesso atual.</p>' : ''}
         <p class="sec" style="font-size:.9rem">O app vai usar a planilha central da equipe para salvar as avaliações, avisar os pesquisadores e baixar a lista de estudos.</p>
         <div class="linha"><button class="btn-pri" id="bAplicarEquipe">Aplicar configuração</button><a class="btn" href="#/config">Agora não</a></div>
       </div>` : '<div class="alerta erro">Link de configuração inválido ou incompleto. Peça um novo link à coordenação.</div>') : ''}
@@ -1550,14 +1778,15 @@ async function telaConfig(equipe) {
         <div class="campo"><label for="cUrl">URL do App da Web</label><input id="cUrl" type="url" value="${esc(cfg.appsScriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="campo"><label for="cTok">Token de acesso (o mesmo definido no script)</label><input id="cTok" type="password" value="${esc(cfg.appsScriptToken)}" autocomplete="off"></div>
         <label class="check"><input type="checkbox" id="cAuto" ${cfg.enviarAutomatico ? 'checked' : ''}> Enviar cada avaliação automaticamente para a planilha central ao salvar</label>
+        ${cfg.papel && cfg.appsScriptUrl ? `<p style="margin:4px 0 10px">Seu acesso: <span class="chip ${cfg.papel === 'moderador' ? 'ok' : 'media'}">${ROTULO_PAPEL[cfg.papel]}</span>${cfg.acessoBloqueado ? ' <span class="chip erro">desativado pelo moderador</span>' : ''}</p>` : ''}
         <div class="linha">
           <button type="button" id="bTeste" class="btn-peq">Testar conexão</button>
-          ${cfg.appsScriptUrl && cfg.appsScriptToken ? '<button type="button" id="bEquipe" class="btn-peq btn-pri">Compartilhar configuração com a equipe</button>' : ''}
+          ${cfg.papel === 'moderador' && cfg.appsScriptUrl ? '<a class="btn btn-peq btn-pri" href="#/equipe">Gerenciar equipe e convites</a>' : ''}
         </div>
         <div class="campo" style="margin-top:10px"><label for="cLinkEquipe">Recebeu um link da equipe? Cole aqui</label>
           <div class="linha" style="flex-wrap:nowrap"><input id="cLinkEquipe" type="url" placeholder="https://…#/config?equipe=…"><button type="button" class="btn-peq" id="bColarEquipe">Usar</button></div>
           <small class="sec">No iPhone, use este campo dentro do app instalado (a tela inicial não compartilha dados com o Safari).</small></div>
-        <p class="sec" style="font-size:.85rem">O link da equipe configura outro celular com um toque (planilha central, token e nome do serviço). Ele contém o token: envie só para a equipe. Passo a passo: <a href="https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/blob/main/docs/INSTALACAO.md" target="_blank" rel="noopener">guia de instalação</a>.</p>
+        <p class="sec" style="font-size:.85rem">Cada fisioterapeuta recebe um link de acesso pessoal, criado pelo moderador em <em>Gerenciar equipe e convites</em>. Passo a passo: <a href="https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/blob/main/docs/INSTALACAO.md" target="_blank" rel="noopener">guia de instalação</a>.</p>
       </fieldset>
       <button class="btn-pri btn-bloco" type="submit">Salvar configurações</button>
     </form>
@@ -1587,23 +1816,17 @@ async function telaConfig(equipe) {
   $('#bTeste').onclick = async () => {
     try {
       const r = await enviarParaPlanilha(ler(), 'teste', { quando: new Date().toISOString() });
-      toast((r?.msg || 'Conexão OK.') + ' Resumo diário aos pesquisadores agendado.');
-      cfg = ler(); await db.salvarConfig(cfg);
-      await baixarEstudos({ enviarLocaisSeVazio: true, avisar: true });
+      cfg = { ...ler(), papel: r?.papel || 'moderador', acessoBloqueado: false };
+      if (!cfg.fisioterapeuta && r?.nome) cfg.fisioterapeuta = r.nome;
+      if (!cfg.crefito && r?.crefito) cfg.crefito = r.crefito;
+      await db.salvarConfig(cfg);
+      toast(`${r?.msg || 'Conexão OK.'} Você entrou como ${ROTULO_PAPEL[cfg.papel].toLowerCase()}.`);
+      await baixarEstudos({ enviarLocaisSeVazio: cfg.papel === 'moderador', avisar: true });
+      await baixarPatologias({ enviarLocaisSeVazio: true });
       processarFila();
       telaConfig();
     }
     catch (err) { toast(err.message, 'erro'); }
-  };
-  if ($('#bEquipe')) $('#bEquipe').onclick = async () => {
-    const link = linkDaEquipe();
-    const texto = `Configuração do FisioVoz (${cfg.instituicao}). Abra este link no celular e toque em "Aplicar configuração":`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'FisioVoz – configuração da equipe', text: texto, url: link });
-      else { await navigator.clipboard.writeText(`${texto}\n${link}`); toast('Link copiado. Cole no WhatsApp ou e-mail da equipe.'); }
-    } catch (err) {
-      if (err?.name !== 'AbortError') prompt('Copie o link da equipe:', link);
-    }
   };
   $('#bColarEquipe').onclick = () => {
     const m = $('#cLinkEquipe').value.match(/equipe=([\w-]+)/);
@@ -1611,13 +1834,18 @@ async function telaConfig(equipe) {
     location.hash = '#/config?equipe=' + m[1];
   };
   if ($('#bAplicarEquipe')) $('#bAplicarEquipe').onclick = async () => {
-    cfg = { ...cfg, appsScriptUrl: conv.url, appsScriptToken: conv.token, instituicao: conv.inst || cfg.instituicao, setor: cfg.setor || conv.setor || '', enviarAutomatico: true, notificarAutomatico: true };
+    cfg = { ...cfg, appsScriptUrl: conv.url, appsScriptToken: conv.token, instituicao: conv.inst || cfg.instituicao, setor: cfg.setor || conv.setor || '', enviarAutomatico: true, notificarAutomatico: true, papel: '', acessoBloqueado: false };
     await db.salvarConfig(cfg);
     history.replaceState(null, '', '#/config');
     try {
-      await enviarParaPlanilha(cfg, 'teste', {});
+      const r = await enviarParaPlanilha(cfg, 'teste', {});
+      cfg.papel = r?.papel || 'fisioterapeuta';
+      if (r?.nome) cfg.fisioterapeuta = r.nome;
+      if (r?.crefito) cfg.crefito = r.crefito;
+      await db.salvarConfig(cfg);
       await baixarEstudos({ avisar: true });
-      toast('Celular configurado e conectado à planilha da equipe.');
+      await baixarPatologias();
+      toast(`Celular configurado. Acesso: ${ROTULO_PAPEL[cfg.papel]}.`);
     } catch (err) { toast('Configuração salva, mas a conexão falhou: ' + err.message, 'erro'); }
     telaConfig();
     if (!cfg.fisioterapeuta) setTimeout(() => { $('#cNome')?.focus(); toast('Agora informe seu nome e CREFITO e toque em Salvar.'); }, 400);
@@ -1648,8 +1876,9 @@ async function telaConfig(equipe) {
   window.addEventListener('hashchange', rota);
   await rota();
   // fila de envio: ao abrir, quando a internet volta e a cada minuto
-  processarFila().then(() => baixarEstudos());
-  window.addEventListener('online', () => processarFila().then(() => baixarEstudos()));
+  const sincronizarTudo = () => processarFila().then(atualizarPapel).then(() => baixarEstudos()).then(() => baixarPatologias());
+  sincronizarTudo();
+  window.addEventListener('online', sincronizarTudo);
   setInterval(() => { if (navigator.onLine) processarFila(); }, 60000);
   verificarRascunho();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
