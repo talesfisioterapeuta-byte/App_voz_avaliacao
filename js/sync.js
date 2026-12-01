@@ -5,7 +5,8 @@
 
 export async function enviarParaPlanilha(cfg, tipo, dados) {
   if (!cfg.appsScriptUrl) throw new Error('Configure a URL do Google Apps Script em Configurações.');
-  const corpo = JSON.stringify({ token: cfg.appsScriptToken || '', tipo, dados });
+  // url_webapp: o backend usa este endereço /exec nos botões de resposta do e-mail
+  const corpo = JSON.stringify({ token: cfg.appsScriptToken || '', tipo, dados, url_webapp: cfg.appsScriptUrl.trim() });
   // text/plain evita "preflight" CORS, que o Apps Script não suporta.
   const resp = await fetch(cfg.appsScriptUrl, {
     method: 'POST',

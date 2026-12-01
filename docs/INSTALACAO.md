@@ -1,0 +1,118 @@
+# Guia de instalação do FisioVoz
+
+Tempo total: cerca de **15 minutos para a coordenação** (uma vez só) e **2 minutos por celular** da equipe.
+Tudo é gratuito: GitHub Pages (o app), Google Planilhas + Apps Script (banco de dados e e-mails).
+
+| Etapa | Quem faz | Quantas vezes |
+|---|---|---|
+| 1. Conferir o GitHub Pages | Coordenação | Uma vez |
+| 2. Criar o backend no Google (Apps Script) | Coordenação | Uma vez |
+| 3. Configurar o celular da coordenação e cadastrar os estudos | Coordenação | Uma vez |
+| 4. Instalar no celular de cada fisioterapeuta | Cada fisioterapeuta | Uma vez por celular |
+| 5. Teste final | Coordenação | Uma vez |
+
+---
+
+## 1. GitHub Pages (o endereço do app)
+
+O código já está no repositório e a publicação é automática: a cada atualização do branch `main`, o GitHub testa e publica o app.
+
+1. Abra **https://talesfisioterapeuta-byte.github.io/App_voz_avaliacao/**
+2. Se aparecer o FisioVoz, pule para a etapa 2.
+3. Se aparecer *404*:
+   - Abra **https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/settings/pages**
+   - Em **Build and deployment → Source**, escolha **Deploy from a branch**.
+   - Em **Branch**, escolha **`gh-pages`** e a pasta **`/ (root)`** e clique em **Save**.
+   - Aguarde 1 a 2 minutos e abra o endereço de novo.
+4. O GitHub Pages gratuito exige **repositório público**. Se o repositório for privado: *Settings → General → Danger Zone → Change visibility → Public*. Só o **código** fica público. **Nenhum dado de paciente vai para o GitHub.**
+
+As publicações podem ser acompanhadas em **https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/actions**.
+
+---
+
+## 2. Backend no Google (planilha central + e-mails aos pesquisadores)
+
+Use, de preferência, a **conta Google institucional do serviço**: é ela que envia os e-mails e guarda a planilha.
+
+1. Em **https://sheets.new**, crie uma planilha e dê o nome **FisioVoz – Banco de dados**.
+2. Menu **Extensões → Apps Script**.
+3. Apague o que estiver no editor e cole todo o conteúdo do arquivo
+   **https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/blob/main/apps-script/Code.gs**
+   (botão *Copy raw file*, no canto do arquivo). Clique no disquete para **Salvar**.
+4. No topo do editor, escolha a função **`configurar`** e clique em **Executar**.
+   - O Google pede autorização: **Revisar permissões → escolha a conta → Avançado → Acessar (não seguro) → Permitir**.
+     O aviso aparece porque o script é seu e não foi publicado na loja do Google. As permissões pedidas são: planilha, envio de e-mail e agendamento.
+   - Ao terminar, você recebe um e-mail **“FisioVoz – backend configurado (TOKEN)”** com o **TOKEN**. Guarde esse e-mail.
+5. **Implantar → Nova implantação** e, na engrenagem, escolha **App da Web**:
+   - Descrição: `FisioVoz`
+   - **Executar como: Eu**
+   - **Quem pode acessar: Qualquer pessoa** (o TOKEN é que protege o acesso)
+   - **Implantar** e copie a **URL do app da Web**, que termina em **`/exec`**.
+
+> **Atualizou o `Code.gs` depois?** Cole o novo código, salve e use **Implantar → Gerenciar implantações → lápis (Editar) → Versão: Nova versão → Implantar**. A URL continua a mesma.
+> Opcional: em **Configurações do projeto → Propriedades do script**, crie `HORA_RESUMO` com a hora do resumo diário (padrão: `7`).
+
+---
+
+## 3. Celular da coordenação
+
+1. Abra **https://talesfisioterapeuta-byte.github.io/App_voz_avaliacao/** no celular (Chrome no Android, Safari no iPhone).
+2. **Instale** como aplicativo (veja a etapa 4) e abra pelo ícone **FisioVoz**.
+3. Toque na **engrenagem** (Configurações):
+   - Preencha seu nome, CREFITO, setor e o **nome do serviço**.
+   - Em **Planilha central e e-mails**, cole a **URL `/exec`** e o **TOKEN**.
+   - Toque em **Testar conexão**: deve aparecer *“Conexão com a planilha central OK”*.
+   - Toque em **Salvar configurações**.
+4. Aba **Pesquisa → Cadastrar novo estudo**: cadastre cada estudo com título, coordenador, **e-mails dos pesquisadores** (separados por vírgula), patologias-alvo, idade, critérios de exclusão e a frequência do **resumo “chegou ou não”**.
+   Os estudos ficam na planilha e **todos os celulares da equipe recebem a mesma lista**.
+5. Volte à engrenagem e toque em **Compartilhar configuração com a equipe**. Envie o link no grupo de WhatsApp da equipe.
+   > O link contém o acesso à planilha (o TOKEN): envie **somente** para a equipe.
+
+---
+
+## 4. Celular de cada fisioterapeuta
+
+### Android (Chrome)
+1. Toque no **link da equipe** recebido no WhatsApp. Ele abre no Chrome.
+2. Toque em **Aplicar configuração**.
+3. Preencha **seu nome e CREFITO** e toque em **Salvar configurações**.
+4. Na tela inicial do app, toque em **Instalar no celular** (ou use o menu **⋮ → Instalar app**). O ícone FisioVoz aparece junto dos outros apps.
+5. Ainda em Configurações, no **Wi-Fi**, toque em **Baixar modelo agora** (cerca de 80 MB, uma única vez).
+
+### iPhone (Safari)
+No iPhone, o app instalado **não compartilha dados com o Safari**. Por isso a ordem é outra:
+1. Abra **https://talesfisioterapeuta-byte.github.io/App_voz_avaliacao/** no **Safari**.
+2. Toque em **Compartilhar** (quadrado com seta ↑) e depois em **Adicionar à Tela de Início**.
+3. Abra o app **pelo ícone FisioVoz** na tela de início.
+4. No WhatsApp, toque e segure o **link da equipe** e escolha **Copiar**.
+5. No app, abra a **engrenagem** e cole o link em **“Recebeu um link da equipe? Cole aqui”**. Toque em **Usar** e depois em **Aplicar configuração**.
+6. Preencha **seu nome e CREFITO** e toque em **Salvar**. Depois, no Wi-Fi, toque em **Baixar modelo agora**.
+
+### Permissão do microfone
+Na primeira gravação, o celular pergunta se o app pode usar o microfone. Toque em **Permitir**.
+
+---
+
+## 5. Teste final (5 minutos)
+
+- [ ] Na tela inicial, toque em **Testar com exemplo**. A avaliação fictícia aparece preenchida.
+- [ ] Faça uma avaliação curta de teste com um colega fazendo o papel de paciente: calibração (ruído → você → colega), gravação, revisão e salvar, marcando que o paciente aceita contato para pesquisa.
+- [ ] A planilha ganha linhas nas abas **Avaliacoes** e **AnamneseEspecifica**.
+- [ ] Se a patologia combinar com algum estudo, o pesquisador recebe o e-mail. Toque em **Vou abordar** e depois em **Confirmar**. A resposta aparece na aba **Notificacoes** e no app (**Pesquisa → Atualizar respostas**).
+- [ ] Para ver o resumo na hora: no editor do Apps Script, escolha a função **`enviarResumos`** e clique em **Executar**. Cada estudo recebe *“N paciente(s) compatível(is)”* ou *“Nenhum paciente compatível”*.
+- [ ] Apague os registros de teste da planilha, se quiser.
+
+---
+
+## Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| *“Token inválido”* | O TOKEN no app deve ser idêntico ao do e-mail “backend configurado”. Peça um novo link da equipe. |
+| *“Sem internet no momento”* ou o topo mostra *“N na fila”* | Normal sem conexão: os envios saem sozinhos quando a internet volta. Para forçar: **Dados → Enviar agora**. |
+| O e-mail do pesquisador não chega | Veja o spam. Confira se o paciente aceitou contato para pesquisa e se o estudo tem e-mail válido. Cota do Gmail: cerca de 100 e-mails por dia (conta comum) ou 1.500 (Google Workspace). |
+| O botão do e-mail abre *“Você precisa de permissão”* | A implantação precisa estar com **Quem pode acessar: Qualquer pessoa**. Depois de qualquer mudança no código, publique uma **Nova versão** (etapa 2). |
+| Os estudos não aparecem no celular do fisioterapeuta | Abra a aba **Pesquisa** com internet: a lista é baixada da planilha. Confira se o celular foi configurado com o link da equipe. |
+| No iPhone, a configuração “sumiu” | Ela foi feita no Safari e não no app instalado. Refaça o passo 5 do iPhone **dentro do app**. |
+| A página mostra *404* | Veja a etapa 1 (Source = `gh-pages`, repositório público). |
+| O app não atualizou depois de uma mudança no GitHub | Feche e abra o app de novo (às vezes duas vezes): a nova versão é baixada sozinha. |

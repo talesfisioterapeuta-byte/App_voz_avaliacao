@@ -15,13 +15,14 @@
  *   2) Resumo diário (ou semanal) por estudo, dizendo SE CHEGOU OU NÃO paciente
  *      compatível no período. O agendamento é instalado automaticamente.
  *
- * Instalação (detalhes no README):
- *  1. Planilha Google > Extensões > Apps Script > cole este arquivo.
- *  2. Configurações do projeto > Propriedades do script > TOKEN = <senha longa>.
- *     (opcional) HORA_RESUMO = 7  (hora do resumo diário, padrão 7h)
+ * Instalação (passo a passo em docs/INSTALACAO.md):
+ *  1. Planilha Google > Extensões > Apps Script > cole este arquivo > Salvar.
+ *  2. No topo, escolha a função "configurar" > Executar > autorize. Ela cria o TOKEN, as abas,
+ *     agenda o resumo diário e manda um e-mail para você com o TOKEN.
  *  3. Implantar > Nova implantação > App da Web > Executar como: Eu; Acesso: Qualquer pessoa.
- *  4. Cole a URL /exec e o TOKEN nas Configurações do app.
- * Ao atualizar este código: Implantar > Gerenciar implantações > Editar > Nova versão.
+ *  4. No app (engrenagem): cole a URL /exec e o TOKEN > Testar conexão > "Compartilhar com a equipe".
+ * (opcional) Propriedade HORA_RESUMO = 7 (hora do resumo diário).
+ * Ao atualizar este código: Implantar > Gerenciar implantações > Editar > Versão: Nova versão.
  */
 
 const ABAS = {
@@ -29,6 +30,36 @@ const ABAS = {
   estudos: 'Estudos', notificacoes: 'Notificacoes', resumos: 'Resumos',
 };
 const RESPOSTAS = { abordar: 'Vou abordar o paciente', incluido: 'Incluído no estudo', nao_incluido: 'Não incluído' };
+
+// ============================================================================ configuração (rode uma vez no editor)
+/** Cria o TOKEN, as abas da planilha e o agendamento do resumo diário; envia o TOKEN para o seu e-mail. */
+function configurar() {
+  const props = PropertiesService.getScriptProperties();
+  let token = props.getProperty('TOKEN');
+  if (!token) {
+    token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty('TOKEN', token);
+  }
+  const ss = planilha_();
+  Object.keys(ABAS).forEach(function (k) { aba_(ABAS[k]); });
+  garantirGatilho_();
+  const email = Session.getActiveUser().getEmail();
+  const texto = [
+    'O backend do FisioVoz foi configurado.',
+    '',
+    'TOKEN (cole no app, em Configurações): ' + token,
+    'Planilha central: ' + ss.getUrl(),
+    '',
+    'Próximo passo: no editor do Apps Script, Implantar > Nova implantação > tipo App da Web >',
+    'Executar como: Eu > Quem pode acessar: Qualquer pessoa > Implantar. Copie a URL que termina em /exec.',
+    'No app: Configurações > cole a URL e o TOKEN > Testar conexão > Compartilhar configuração com a equipe.',
+    '',
+    'Guarde este e-mail: o TOKEN dá acesso para gravar na planilha.',
+  ].join('\n');
+  if (email) MailApp.sendEmail(email, 'FisioVoz – backend configurado (TOKEN)', texto);
+  Logger.log(texto);
+  return { token: token, planilha: ss.getUrl(), email: email || '' };
+}
 
 // ============================================================================ entrada
 function doPost(e) {
@@ -39,11 +70,13 @@ function doPost(e) {
     const token = PropertiesService.getScriptProperties().getProperty('TOKEN');
     if (!token || req.token !== token) return json_({ ok: false, erro: 'Token inválido. Confira o TOKEN nas propriedades do script e no app.' });
     const d = req.dados || {};
+    lembrarUrl_(req.url_webapp);
     switch (req.tipo) {
       case 'teste': garantirGatilho_(); return json_({ ok: true, msg: 'Conexão com a planilha central OK.' });
       case 'avaliacao': return json_(salvarAvaliacao_(d));
       case 'notificacao': return json_(notificar_(d));
       case 'estudos': return json_(salvarEstudos_(d));
+      case 'listar_estudos': return json_(listarEstudos_());
       case 'respostas': return json_(lerRespostas_(d));
       default: return json_({ ok: false, erro: 'Tipo de requisição desconhecido.' });
     }
@@ -108,12 +141,17 @@ function salvarAvaliacao_(d) {
 }
 
 // ============================================================================ estudos
+/** Lista única de estudos da equipe: cada celular envia só o que cadastrou/alterou/removeu. */
 function salvarEstudos_(d) {
   const sh = aba_(ABAS.estudos);
-  if (sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
-  (d.estudos || []).forEach(function (e) { anexar_(sh, e); });
+  (d.estudos || []).forEach(function (e) { if (e.id) upsert_(sh, e, 'id'); });
+  (d.remover || []).forEach(function (id) { removerLinhas_(sh, 'id', id); });
   garantirGatilho_();
-  return { ok: true, msg: (d.estudos || []).length + ' estudo(s) sincronizado(s).' };
+  return { ok: true, msg: 'Estudos atualizados.' };
+}
+
+function listarEstudos_() {
+  return { ok: true, estudos: lerObjetos_(aba_(ABAS.estudos)) };
 }
 
 // ============================================================================ avisos aos pesquisadores
@@ -226,8 +264,18 @@ function assinatura_(texto) {
   return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(texto, token)).slice(0, 22);
 }
 
+function lembrarUrl_(url) {
+  if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(String(url || ''))) return;
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('WEBAPP_URL') !== url) props.setProperty('WEBAPP_URL', url);
+}
+
+function urlWebApp_() {
+  return PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl();
+}
+
 function linkResposta_(id, r) {
-  return ScriptApp.getService().getUrl() + '?acao=resposta&id=' + encodeURIComponent(id) + '&r=' + r + '&k=' + encodeURIComponent(assinatura_(id + '|' + r));
+  return urlWebApp_() + '?acao=resposta&id=' + encodeURIComponent(id) + '&r=' + r + '&k=' + encodeURIComponent(assinatura_(id + '|' + r));
 }
 
 function buscarNotificacao_(id) {
@@ -245,8 +293,20 @@ function esc_(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
 }
 
+/** Planilha do script (vinculado) ou, se o script for avulso, uma planilha criada para ele. */
+function planilha_() {
+  const ativa = SpreadsheetApp.getActiveSpreadsheet();
+  if (ativa) return ativa;
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('PLANILHA_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.create('FisioVoz – Banco de dados');
+  props.setProperty('PLANILHA_ID', ss.getId());
+  return ss;
+}
+
 function aba_(nome) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = planilha_();
   return ss.getSheetByName(nome) || ss.insertSheet(nome);
 }
 

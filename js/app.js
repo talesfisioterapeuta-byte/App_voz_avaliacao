@@ -6,7 +6,7 @@ import { analisarQuadros, nivelRuido, limiarDeFala, janelas, montarModelo, quali
 import { perfilRuido, reduzirRuido, relacaoVozRuido, rotuloVozRuido, intervalosDaSessao, compactar, tempoOriginal } from './denoise.js';
 import { PATOLOGIAS_PADRAO, ROTEIRO_COMUM, AREAS, extrairRoteiro, sugerirPatologia, agregar, estudosDaPatologia } from './patologias.js';
 import { extrair, FALANTES, DIAGNOSTICOS, NLP_VERSAO } from './nlp.js';
-import { avaliarEstudos, deveNotificar, montarMensagem, montarNotificacao, emailsDoEstudo, estudosParaPlanilha, linkWhatsApp, linkEmail, STATUS, RESPOSTAS } from './research.js';
+import { avaliarEstudos, deveNotificar, montarMensagem, montarNotificacao, emailsDoEstudo, estudosParaPlanilha, estudosDaPlanilha, linkWhatsApp, linkEmail, STATUS, RESPOSTAS } from './research.js';
 import { criarFila } from './fila.js';
 import { completude, chavePaciente, historico, evolucao } from './qualidade.js';
 import { achatar, linhasAnamneseEspecifica, linhasIdentificadas, linhasTranscricao, linhasNotificacoes, linhasPseudonimizadas, linhasDicionario, paraCSV, baixar, baixarXLSX } from './export.js';
@@ -31,6 +31,27 @@ function toast(msg, tipo = '') {
 }
 
 let cfg = null;
+let promptInstalacao = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  promptInstalacao = e;
+  if ((location.hash || '#/') === '#/') telaInicio();
+});
+window.addEventListener('appinstalled', () => { promptInstalacao = null; toast('FisioVoz instalado na tela inicial.'); });
+const instalado = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function ocultouInstalacao() { try { return localStorage.getItem('fisiovoz_ocultar_instalar') === '1'; } catch { return false; } }
+
+function cartaoInstalacao() {
+  if (instalado() || ocultouInstalacao()) return '';
+  const como = promptInstalacao
+    ? '<button class="btn-pri btn-peq" id="bInstalar">Instalar no celular</button>'
+    : ehIOS()
+      ? '<p class="sec" style="margin:4px 0;font-size:.9rem">No <strong>Safari</strong>, toque em <strong>Compartilhar</strong> (quadrado com seta ↑) e depois em <strong>Adicionar à Tela de Início</strong>.</p>'
+      : '<p class="sec" style="margin:4px 0;font-size:.9rem">No <strong>Chrome</strong>, toque no menu <strong>⋮</strong> e depois em <strong>Instalar app</strong> (ou <strong>Adicionar à tela inicial</strong>).</p>';
+  return `<div class="card"><div class="linha entre"><strong>Instale o FisioVoz no celular</strong><button class="btn-link" id="bOcultarInst">Ocultar</button></div>
+    <p class="sec" style="margin:4px 0;font-size:.9rem">Abre como aplicativo, em tela cheia, e funciona sem internet.</p>${como}</div>`;
+}
 let sessao = null; // avaliação em andamento
 let gravadorAtivo = null;
 
@@ -43,7 +64,7 @@ window.addEventListener('beforeunload', (e) => {
 
 // ------------------------------------------------------------------ roteamento
 async function rota() {
-  const h = location.hash.replace(/^#/, '') || '/';
+  const [h, consulta = ''] = (location.hash.replace(/^#/, '') || '/').split('?');
   const [, base, ...resto] = h.split('/');
   const arg = resto.join('/');
   const ativa = base === 'avaliacao' ? '' : base === 'patologia' ? 'patologias' : base || '';
@@ -59,7 +80,7 @@ async function rota() {
     if (base === 'paciente') return await telaPaciente(decodeURIComponent(arg));
     if (base === 'patologia') return await telaPatologia(arg.split('/').map(decodeURIComponent).join('/'));
     if (base === 'dados') return await telaDados();
-    if (base === 'config') return await telaConfig();
+    if (base === 'config') return await telaConfig(new URLSearchParams(consulta).get('equipe'));
     location.hash = '#/';
   } catch (err) {
     console.error(err);
@@ -75,6 +96,7 @@ async function telaInicio() {
   const numero = {};
   for (const ch of new Set(avs.map((a) => chavePaciente(a.valores)).filter(Boolean))) for (const h of historico(avs, ch)) numero[h.registro.id] = h.numero;
   app.innerHTML = `
+    ${cartaoInstalacao()}
     ${mostrarRasc ? `<div class="card destaque"><strong>Gravação interrompida encontrada</strong>
       <p class="sec" style="margin:4px 0 8px">${dataBR(rasc.salvo_em)} · cerca de ${Math.max(1, Math.round((rasc.segundos || 0) / 60))} min gravados. O áudio ficou guardado no aparelho.</p>
       <div class="linha"><button class="btn-pri btn-peq" id="bRecup">Recuperar e processar</button><button class="btn-peq btn-perigo" id="bDescRasc">Descartar</button></div></div>` : ''}
@@ -103,6 +125,13 @@ async function telaInicio() {
   };
   desenhar();
   $('#busca').oninput = (e) => desenhar(e.target.value);
+  if ($('#bInstalar')) $('#bInstalar').onclick = async () => {
+    promptInstalacao.prompt();
+    await promptInstalacao.userChoice.catch(() => {});
+    promptInstalacao = null;
+    telaInicio();
+  };
+  if ($('#bOcultarInst')) $('#bOcultarInst').onclick = () => { try { localStorage.setItem('fisiovoz_ocultar_instalar', '1'); } catch { /* sem armazenamento */ } telaInicio(); };
   if ($('#bRecup')) $('#bRecup').onclick = () => {
     sessao = { ...rasc.sessao, audioBlob: rasc.blob, etapa: 'processamento', salvo: false };
     location.hash = '#/nova';
@@ -856,10 +885,36 @@ async function sincronizar(reg) {
   return processarFila({ avisar: true });
 }
 
-async function sincronizarEstudos() {
-  const estudos = await db.listar('estudos');
-  await fila.enfileirar('estudos', { estudos: estudosParaPlanilha(estudos) }, { unico: 'estudos' });
+/** Envia à planilha só os estudos cadastrados/alterados/removidos neste celular. */
+async function sincronizarEstudos({ alterados = [], removidos = [] } = {}) {
+  if (!alterados.length && !removidos.length) return null;
+  await fila.enfileirar('estudos', { estudos: estudosParaPlanilha(alterados), remover: removidos });
   return processarFila();
+}
+
+/** Baixa a lista oficial de estudos da planilha (a mesma para toda a equipe). */
+async function baixarEstudos({ enviarLocaisSeVazio = false, avisar = false } = {}) {
+  if (!cfg.appsScriptUrl || !navigator.onLine) return false;
+  if ((await db.listar('fila')).some((f) => f.tipo === 'estudos')) await processarFila();
+  if ((await db.listar('fila')).some((f) => f.tipo === 'estudos')) return false; // alterações locais ainda não enviadas
+  try {
+    const r = await enviarParaPlanilha(cfg, 'listar_estudos', {});
+    const remotos = estudosDaPlanilha(r?.estudos);
+    const locais = await db.listar('estudos');
+    if (!remotos.length && locais.length && enviarLocaisSeVazio) {
+      await sincronizarEstudos({ alterados: locais }); // primeira configuração: leva os estudos deste celular para a planilha
+      if (avisar) toast(`${locais.length} estudo(s) deste celular enviado(s) para a planilha da equipe.`);
+      return true;
+    }
+    const ids = new Set(remotos.map((e) => e.id));
+    for (const e of remotos) await db.salvar('estudos', e);
+    for (const e of locais) if (!ids.has(e.id)) await db.remover('estudos', e.id);
+    if (avisar) toast(`${remotos.length} estudo(s) da equipe carregado(s).`);
+    return true;
+  } catch (err) {
+    if (avisar) toast('Não foi possível baixar os estudos: ' + err.message, 'erro');
+    return false;
+  }
 }
 
 /** Busca na planilha as respostas dos pesquisadores ("vou abordar", "incluído", "não incluído"). */
@@ -1152,19 +1207,25 @@ async function telaPesquisa(editarId) {
     };
     if (!obj.patologias && !obj.cids) { toast('Informe ao menos uma patologia-alvo ou CID.', 'erro'); return; }
     if (!emailsDoEstudo(obj).length) { toast('Informe ao menos um e-mail válido.', 'erro'); return; }
+    obj.atualizado_em = new Date().toISOString();
     await db.salvar('estudos', obj);
     toast('Estudo salvo.');
-    sincronizarEstudos();
+    sincronizarEstudos({ alterados: [obj] });
     telaPesquisa();
   };
   if ($('#eCancel')) $('#eCancel').onclick = () => telaPesquisa();
   if ($('#bResp')) $('#bResp').onclick = async () => { await atualizarRespostas({ avisar: true }); telaPesquisa(); };
   $$('[data-ed]').forEach((b) => (b.onclick = () => telaPesquisa(b.dataset.ed)));
-  $$('[data-rm]').forEach((b) => (b.onclick = async () => { if (confirm('Remover este estudo?')) { await db.remover('estudos', b.dataset.rm); sincronizarEstudos(); telaPesquisa(); } }));
-  // busca respostas novas em segundo plano
+  $$('[data-rm]').forEach((b) => (b.onclick = async () => { if (confirm('Remover este estudo para toda a equipe?')) { await db.remover('estudos', b.dataset.rm); sincronizarEstudos({ removidos: [b.dataset.rm] }); telaPesquisa(); } }));
+  // busca em segundo plano a lista de estudos da equipe e as respostas novas
   if (!editarId && cfg.appsScriptUrl && navigator.onLine && !telaPesquisa._buscando) {
     telaPesquisa._buscando = true;
-    atualizarRespostas().then((m) => { telaPesquisa._buscando = false; if (m && location.hash === '#/pesquisa') telaPesquisa(); });
+    const antes = JSON.stringify(estudos);
+    Promise.all([baixarEstudos(), atualizarRespostas()]).then(async ([, m]) => {
+      telaPesquisa._buscando = false;
+      const depois = JSON.stringify((await db.listar('estudos')).sort((a, b) => (a.diretorio || '').localeCompare(b.diretorio || '') || a.titulo.localeCompare(b.titulo)));
+      if ((m || antes !== depois) && location.hash === '#/pesquisa') telaPesquisa();
+    });
   }
 }
 
@@ -1431,8 +1492,30 @@ function ligarEditorPatologia(pat) {
 }
 
 // ------------------------------------------------------------------ CONFIGURAÇÕES
-async function telaConfig() {
+function linkDaEquipe() {
+  const dados = { url: cfg.appsScriptUrl, token: cfg.appsScriptToken, inst: cfg.instituicao, setor: cfg.setor };
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(dados)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${location.origin}${location.pathname}#/config?equipe=${b64}`;
+}
+
+function lerLinkDaEquipe(b64) {
+  try {
+    const json = decodeURIComponent(escape(atob(b64.replace(/-/g, '+').replace(/_/g, '/'))));
+    const d = JSON.parse(json);
+    if (!/^https:\/\/script\.google\.com\//.test(d.url || '') || !d.token) return null;
+    return d;
+  } catch { return null; }
+}
+
+async function telaConfig(equipe) {
+  const conv = equipe ? lerLinkDaEquipe(equipe) : null;
   app.innerHTML = `
+    ${equipe ? (conv ? `<div class="card destaque">
+        <h2 style="margin-top:0">Configurar este celular para a equipe</h2>
+        <p>Serviço: <strong>${esc(conv.inst || '-')}</strong>${conv.setor ? ` · setor ${esc(conv.setor)}` : ''}</p>
+        <p class="sec" style="font-size:.9rem">O app vai usar a planilha central da equipe para salvar as avaliações, avisar os pesquisadores e baixar a lista de estudos.</p>
+        <div class="linha"><button class="btn-pri" id="bAplicarEquipe">Aplicar configuração</button><a class="btn" href="#/config">Agora não</a></div>
+      </div>` : '<div class="alerta erro">Link de configuração inválido ou incompleto. Peça um novo link à coordenação.</div>') : ''}
     <h1>Configurações</h1>
     <form id="fCfg">
       <fieldset><legend>Avaliador</legend>
@@ -1467,8 +1550,14 @@ async function telaConfig() {
         <div class="campo"><label for="cUrl">URL do App da Web</label><input id="cUrl" type="url" value="${esc(cfg.appsScriptUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="campo"><label for="cTok">Token de acesso (o mesmo definido no script)</label><input id="cTok" type="password" value="${esc(cfg.appsScriptToken)}" autocomplete="off"></div>
         <label class="check"><input type="checkbox" id="cAuto" ${cfg.enviarAutomatico ? 'checked' : ''}> Enviar cada avaliação automaticamente para a planilha central ao salvar</label>
-        <button type="button" id="bTeste" class="btn-peq">Testar conexão</button>
-        <p class="sec" style="font-size:.85rem">Passo a passo no README do projeto (pasta <code>apps-script</code>).</p>
+        <div class="linha">
+          <button type="button" id="bTeste" class="btn-peq">Testar conexão</button>
+          ${cfg.appsScriptUrl && cfg.appsScriptToken ? '<button type="button" id="bEquipe" class="btn-peq btn-pri">Compartilhar configuração com a equipe</button>' : ''}
+        </div>
+        <div class="campo" style="margin-top:10px"><label for="cLinkEquipe">Recebeu um link da equipe? Cole aqui</label>
+          <div class="linha" style="flex-wrap:nowrap"><input id="cLinkEquipe" type="url" placeholder="https://…#/config?equipe=…"><button type="button" class="btn-peq" id="bColarEquipe">Usar</button></div>
+          <small class="sec">No iPhone, use este campo dentro do app instalado (a tela inicial não compartilha dados com o Safari).</small></div>
+        <p class="sec" style="font-size:.85rem">O link da equipe configura outro celular com um toque (planilha central, token e nome do serviço). Ele contém o token: envie só para a equipe. Passo a passo: <a href="https://github.com/talesfisioterapeuta-byte/App_voz_avaliacao/blob/main/docs/INSTALACAO.md" target="_blank" rel="noopener">guia de instalação</a>.</p>
       </fieldset>
       <button class="btn-pri btn-bloco" type="submit">Salvar configurações</button>
     </form>
@@ -1500,9 +1589,38 @@ async function telaConfig() {
       const r = await enviarParaPlanilha(ler(), 'teste', { quando: new Date().toISOString() });
       toast((r?.msg || 'Conexão OK.') + ' Resumo diário aos pesquisadores agendado.');
       cfg = ler(); await db.salvarConfig(cfg);
-      await sincronizarEstudos();
+      await baixarEstudos({ enviarLocaisSeVazio: true, avisar: true });
+      processarFila();
+      telaConfig();
     }
     catch (err) { toast(err.message, 'erro'); }
+  };
+  if ($('#bEquipe')) $('#bEquipe').onclick = async () => {
+    const link = linkDaEquipe();
+    const texto = `Configuração do FisioVoz (${cfg.instituicao}). Abra este link no celular e toque em "Aplicar configuração":`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'FisioVoz – configuração da equipe', text: texto, url: link });
+      else { await navigator.clipboard.writeText(`${texto}\n${link}`); toast('Link copiado. Cole no WhatsApp ou e-mail da equipe.'); }
+    } catch (err) {
+      if (err?.name !== 'AbortError') prompt('Copie o link da equipe:', link);
+    }
+  };
+  $('#bColarEquipe').onclick = () => {
+    const m = $('#cLinkEquipe').value.match(/equipe=([\w-]+)/);
+    if (!m || !lerLinkDaEquipe(m[1])) { toast('Link da equipe inválido.', 'erro'); return; }
+    location.hash = '#/config?equipe=' + m[1];
+  };
+  if ($('#bAplicarEquipe')) $('#bAplicarEquipe').onclick = async () => {
+    cfg = { ...cfg, appsScriptUrl: conv.url, appsScriptToken: conv.token, instituicao: conv.inst || cfg.instituicao, setor: cfg.setor || conv.setor || '', enviarAutomatico: true, notificarAutomatico: true };
+    await db.salvarConfig(cfg);
+    history.replaceState(null, '', '#/config');
+    try {
+      await enviarParaPlanilha(cfg, 'teste', {});
+      await baixarEstudos({ avisar: true });
+      toast('Celular configurado e conectado à planilha da equipe.');
+    } catch (err) { toast('Configuração salva, mas a conexão falhou: ' + err.message, 'erro'); }
+    telaConfig();
+    if (!cfg.fisioterapeuta) setTimeout(() => { $('#cNome')?.focus(); toast('Agora informe seu nome e CREFITO e toque em Salvar.'); }, 400);
   };
   $('#bPre').onclick = async () => {
     const m = $('#preMsg');
@@ -1530,8 +1648,8 @@ async function telaConfig() {
   window.addEventListener('hashchange', rota);
   await rota();
   // fila de envio: ao abrir, quando a internet volta e a cada minuto
-  processarFila();
-  window.addEventListener('online', () => processarFila());
+  processarFila().then(() => baixarEstudos());
+  window.addEventListener('online', () => processarFila().then(() => baixarEstudos()));
   setInterval(() => { if (navigator.onLine) processarFila(); }, 60000);
   verificarRascunho();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

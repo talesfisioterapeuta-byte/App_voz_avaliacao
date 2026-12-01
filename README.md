@@ -6,6 +6,8 @@ Funciona também como **repositório de patologias**: cada patologia tem um rote
 
 **Custo zero:** sem APIs pagas, sem créditos, sem servidor próprio. Hospedagem no GitHub Pages, transcrição com Whisper (código aberto) rodando no navegador, backend opcional em Google Apps Script.
 
+> **Para instalar: siga o [Guia de instalação](docs/INSTALACAO.md)** (GitHub, Google Apps Script e celulares da equipe).
+>
 > Projeto para o Serviço de Fisioterapia. Antes do uso com pacientes reais, ver a seção [Ética, LGPD e implantação](#ética-lgpd-e-implantação).
 
 ---
@@ -116,11 +118,14 @@ O app já está publicado de forma automática:
 
 ## Planilha central + e-mail aos pesquisadores (Google Apps Script, gratuito)
 
-1. Crie uma planilha no Google Drive (preferencialmente conta institucional).
-2. *Extensões → Apps Script*, apague o conteúdo e cole [`apps-script/Code.gs`](apps-script/Code.gs).
-3. *Configurações do projeto (engrenagem) → Propriedades do script →* adicione `TOKEN` com uma senha longa. Opcional: `HORA_RESUMO` (hora do resumo diário; padrão 7).
-4. *Implantar → Nova implantação → Tipo: App da Web*; Executar como **Eu**; Acesso **Qualquer pessoa**. Autorize (Planilhas, Gmail e acionadores).
-5. Copie a URL que termina em `/exec`. No app: **Configurações → URL do App da Web** + **Token** → *Testar conexão*. Isso também envia a lista de estudos e **agenda o resumo diário automaticamente**.
+Passo a passo completo em **[docs/INSTALACAO.md](docs/INSTALACAO.md)**. Resumo:
+
+1. Crie uma planilha Google → **Extensões → Apps Script** → cole [`apps-script/Code.gs`](apps-script/Code.gs) → salve.
+2. Escolha a função **`configurar`** → **Executar** → autorize. Ela cria o TOKEN, as abas e o agendamento do resumo diário, e **manda o TOKEN para o seu e-mail**.
+3. **Implantar → Nova implantação → App da Web** (Executar como: Eu; Acesso: Qualquer pessoa) → copie a URL `/exec`.
+4. No app: **engrenagem → URL + TOKEN → Testar conexão → Compartilhar configuração com a equipe**. Cada fisioterapeuta abre o link e toca em **Aplicar configuração**.
+
+Os **estudos ficam na planilha** e são os mesmos em todos os celulares da equipe.
 
 > **Já tinha implantado uma versão anterior?** Cole o novo `Code.gs` e use *Implantar → Gerenciar implantações → (lápis) Editar → Versão: Nova versão → Implantar*. A URL continua a mesma.
 

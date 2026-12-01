@@ -179,7 +179,33 @@ export function estudosParaPlanilha(estudos) {
     resumo: e.resumo || 'diario',
     patologias: e.patologias || '',
     cids: e.cids || '',
-    idade: `${e.idadeMin || ''}-${e.idadeMax || ''}`,
+    idadeMin: e.idadeMin ?? '',
+    idadeMax: e.idadeMax ?? '',
+    sexo: e.sexo || 'todos',
+    exclusao: e.exclusao || '',
+    whatsapp: e.whatsapp || '',
+    atualizado_em: e.atualizado_em || '',
+  }));
+}
+
+/** Converte as linhas da aba "Estudos" da planilha de volta para o formato do app. */
+export function estudosDaPlanilha(linhas) {
+  return (linhas || []).filter((l) => l && l.id && l.titulo).map((l) => ({
+    id: String(l.id),
+    titulo: String(l.titulo),
+    diretorio: String(l.diretorio || ''),
+    coordenador: String(l.coordenador || ''),
+    email: String(l.email || ''),
+    whatsapp: String(l.whatsapp || ''),
+    resumo: String(l.resumo || 'diario'),
+    sexo: String(l.sexo || 'todos'),
+    idadeMin: l.idadeMin === '' || l.idadeMin == null ? '' : String(l.idadeMin),
+    idadeMax: l.idadeMax === '' || l.idadeMax == null ? '' : String(l.idadeMax),
+    patologias: String(l.patologias || ''),
+    cids: String(l.cids || ''),
+    exclusao: String(l.exclusao || ''),
+    ativo: String(l.ativo || 'sim') !== 'não',
+    atualizado_em: String(l.atualizado_em || ''),
   }));
 }
 
