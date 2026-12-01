@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FisioVoz – Prontuário por voz</title>
+  <meta name="description" content="Avaliação fisioterapêutica por voz com transcrição no aparelho, extração estruturada, banco de dados e pesquisa integrada.">
+  <meta name="theme-color" content="#0f5c6e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="FisioVoz">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topo">
+    <a href="#/" class="marca" aria-label="Início">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+      <span>FisioVoz</span>
+    </a>
+    <span id="instituicao" class="inst"></span>
+    <a href="#/dados" id="filaInd" class="fila-ind oculto" aria-live="polite"></a>
+    <a href="#/config" class="engrenagem" aria-label="Configurações"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4L10.6 6a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" transform="translate(-1 0)"/></svg></a>
+  </header>
+
+  <main id="app" tabindex="-1"><p class="carregando">Carregando…</p></main>
+
+  <nav class="abas" aria-label="Navegação principal">
+    <a href="#/" data-rota="/"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-9.5Z"/></svg><span>Início</span></a>
+    <a href="#/nova" data-rota="/nova"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg><span>Avaliar</span></a>
+    <a href="#/patologias" data-rota="/patologias"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm3 7v2h3v3h2v-3h3v-2h-3V7h-2v3H8Z"/></svg><span>Patologias</span></a>
+    <a href="#/pesquisa" data-rota="/pesquisa"><svg viewBox="0 0 24 24"><path d="M9 3h6v2h-1v4.6l5.4 9A2 2 0 0 1 17.7 22H6.3a2 2 0 0 1-1.7-3.4l5.4-9V5H9V3Zm3 8.4L8.6 17h6.8L12 11.4Z"/></svg><span>Pesquisa</span></a>
+    <a href="#/dados" data-rota="/dados"><svg viewBox="0 0 24 24"><path d="M12 3c4.4 0 8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3V6c0-1.7 3.6-3 8-3Zm6 10.2c-1.5.7-3.6 1-6 1s-4.5-.3-6-1V15c.3.5 2.4 1.3 6 1.3s5.7-.8 6-1.3v-1.8Zm0-5c-1.5.7-3.6 1-6 1s-4.5-.3-6-1V10c.3.5 2.4 1.3 6 1.3s5.7-.8 6-1.3V8.2Z"/></svg><span>Dados</span></a>
+</nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
