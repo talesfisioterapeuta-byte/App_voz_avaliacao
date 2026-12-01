@@ -34,6 +34,8 @@ As publicações podem ser acompanhadas em **https://github.com/talesfisioterape
 
 Use, de preferência, a **conta Google institucional do serviço**: é ela que envia os e-mails e guarda a planilha.
 
+> **Tem mais de uma conta Google no navegador?** Faça esta etapa numa **janela anônima** (`Ctrl + Shift + N`) entrando só com a conta escolhida. Senão o Google tenta abrir o Apps Script com a conta errada e mostra *“Não foi possível abrir o arquivo”*.
+
 1. Em **https://sheets.new**, crie uma planilha e dê o nome **FisioVoz – Banco de dados**.
 2. Menu **Extensões → Apps Script**.
 3. Apague o que estiver no editor e cole todo o conteúdo do arquivo
@@ -48,6 +50,8 @@ Use, de preferência, a **conta Google institucional do serviço**: é ela que e
    - **Executar como: Eu**
    - **Quem pode acessar: Qualquer pessoa** (o TOKEN é que protege o acesso)
    - **Implantar** e copie a **URL do app da Web**, que termina em **`/exec`**.
+
+> **Alternativa sem partir da planilha:** em **https://script.google.com → Novo projeto**, cole o `Code.gs`, salve e execute `configurar`. O script cria sozinho a planilha **“FisioVoz – Banco de dados”** no seu Drive e manda o link por e-mail junto com o TOKEN. Depois, siga o passo 5 normalmente.
 
 > **Atualizou o `Code.gs` depois?** Cole o novo código, salve e use **Implantar → Gerenciar implantações → lápis (Editar) → Versão: Nova versão → Implantar**. A URL continua a mesma.
 > Opcional: em **Configurações do projeto → Propriedades do script**, crie `HORA_RESUMO` com a hora do resumo diário (padrão: `7`).
@@ -108,6 +112,7 @@ Na primeira gravação, o celular pergunta se o app pode usar o microfone. Toque
 
 | Sintoma | Solução |
 |---|---|
+| Ao abrir o Apps Script aparece *“Não foi possível abrir o arquivo”* (Google Drive) | Há mais de uma conta Google aberta no navegador. Use uma **janela anônima** só com a conta dona da planilha, ou crie o script direto em **script.google.com** (alternativa da etapa 2). Em conta institucional, a TI pode ter bloqueado o Apps Script: teste com um Gmail. |
 | *“Token inválido”* | O TOKEN no app deve ser idêntico ao do e-mail “backend configurado”. Peça um novo link da equipe. |
 | *“Sem internet no momento”* ou o topo mostra *“N na fila”* | Normal sem conexão: os envios saem sozinhos quando a internet volta. Para forçar: **Dados → Enviar agora**. |
 | O e-mail do pesquisador não chega | Veja o spam. Confira se o paciente aceitou contato para pesquisa e se o estudo tem e-mail válido. Cota do Gmail: cerca de 100 e-mails por dia (conta comum) ou 1.500 (Google Workspace). |
