@@ -1,5 +1,5 @@
 // Service worker: permite abrir o app sem internet (o modelo Whisper é cacheado pela própria biblioteca).
-const CACHE = 'fisiovoz-v1.4.0';
+const CACHE = 'fisiovoz-v1.4.1';
 const ARQUIVOS = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'js/app.js', 'js/schema.js', 'js/db.js', 'js/audio.js', 'js/speaker.js', 'js/nlp.js',

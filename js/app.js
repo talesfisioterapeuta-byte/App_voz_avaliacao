@@ -101,6 +101,8 @@ async function telaInicio() {
     ${mostrarRasc ? `<div class="card destaque"><strong>Gravação interrompida encontrada</strong>
       <p class="sec" style="margin:4px 0 8px">${dataBR(rasc.salvo_em)} · cerca de ${Math.max(1, Math.round((rasc.segundos || 0) / 60))} min gravados. O áudio ficou guardado no aparelho.</p>
       <div class="linha"><button class="btn-pri btn-peq" id="bRecup">Recuperar e processar</button><button class="btn-peq btn-perigo" id="bDescRasc">Descartar</button></div></div>` : ''}
+    ${cfg.papel === 'moderador' && cfg.appsScriptUrl ? `<div class="card destaque"><strong>Moderação</strong>
+      <div class="linha" style="margin-top:8px"><a class="btn btn-pri btn-peq" href="#/equipe">Equipe e acessos</a><a class="btn btn-peq" href="#/pesquisa">Estudos</a><a class="btn btn-peq" href="#/patologias">Roteiros das patologias</a></div></div>` : ''}
     ${cfg.acessoBloqueado ? '<div class="alerta erro">Seu acesso à planilha da equipe foi desativado pelo moderador. As avaliações ficam só neste aparelho.</div>' : ''}
     ${!cfg.fisioterapeuta ? `<div class="alerta aviso">Configure seu nome e CREFITO antes da primeira avaliação. <a href="#/config">Abrir configurações</a></div>` : ''}
     ${sessao && !sessao.salvo ? `<div class="card destaque linha entre"><span>Há uma avaliação em andamento.</span><a class="btn btn-pri btn-peq" href="#/nova">Continuar</a></div>` : ''}
