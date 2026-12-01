@@ -8,6 +8,8 @@
  *   Estudos             estudos/coordenadores sincronizados pelo app
  *   Notificacoes        cada aviso enviado + RESPOSTA do pesquisador
  *   Resumos             registro dos resumos periódicos enviados
+ *   Equipe              acessos individuais (moderadores e fisioterapeutas)
+ *   Patologias          roteiros de anamnese específica definidos pela moderação
  *
  * E-mails:
  *   1) Aviso imediato quando chega paciente compatível, com botões de resposta
@@ -20,7 +22,8 @@
  *  2. No topo, escolha a função "configurar" > Executar > autorize. Ela cria o TOKEN, as abas,
  *     agenda o resumo diário e manda um e-mail para você com o TOKEN.
  *  3. Implantar > Nova implantação > App da Web > Executar como: Eu; Acesso: Qualquer pessoa.
- *  4. No app (engrenagem): cole a URL /exec e o TOKEN > Testar conexão > "Compartilhar com a equipe".
+ *  4. No app (engrenagem): cole a URL /exec e o TOKEN > Testar conexão (você entra como moderador)
+ *     > "Gerenciar equipe e convites" para criar o acesso individual de cada fisioterapeuta.
  * (opcional) Propriedade HORA_RESUMO = 7 (hora do resumo diário).
  * Ao atualizar este código: Implantar > Gerenciar implantações > Editar > Versão: Nova versão.
  */
