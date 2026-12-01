@@ -1575,7 +1575,7 @@ async function telaConfig(equipe) {
     ...cfg, fisioterapeuta: $('#cNome').value.trim(), crefito: $('#cCref').value.trim(), setor: $('#cSetor').value.trim(), instituicao: $('#cInst').value.trim(),
     modelo: $('#cModelo').value, dispositivo: $('#cDisp').value, rigorVozes: Number($('#cRigor').value), reducaoRuido: $('#cRuido').checked, portaoVozes: $('#cPortao').checked, guardarAudio: $('#cAudio').checked,
     identificacaoNotificacao: $('#cIdent').value, notificarInelegiveis: $('#cInel').checked, notificarAutomatico: $('#cNotAuto').checked,
-    appsScriptUrl: $('#cUrl').value.trim(), appsScriptToken: $('#cTok').value, enviarAutomatico: $('#cAuto').checked,
+    appsScriptUrl: $('#cUrl').value.trim(), appsScriptToken: $('#cTok').value.replace(/[\s"']/g, ''), enviarAutomatico: $('#cAuto').checked,
   });
   $('#fCfg').onsubmit = async (e) => {
     e.preventDefault();
